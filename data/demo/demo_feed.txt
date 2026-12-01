@@ -1,0 +1,18 @@
+# UniHub demo feed - used by "Import demo notices" so the app can be shown without real accounts.
+# Everything here is made up for the demo.
+# Format: TYPE|minutesAgo|ref|place|sender|title|body
+#   TYPE   = SPECTRUM, WHATSAPP, TELEGRAM or MANUAL
+#   place  = course (Spectrum), group or channel name (WhatsApp/Telegram), or where it was seen (Manual)
+#   title  = - when the message has no title (chat messages)
+#   {D+n}  = replaced by the date n days from today, e.g. {D+2} -> 3 Dec 2026
+# The first two lines are the same notice on two channels, to show merging and the CONFIRMED trust level.
+WHATSAPP|360|D01|FSKTM Y1 2026 Official|Hafiz (Class Rep)|-|Fwd from lecturer: Test 2 for WIX1002 will be held on {D+2} at 2:00 pm in DK1 FSKTM. Covers Week 6 to Week 10 (methods, arrays, file I/O, classes). Bring your matric card!
+SPECTRUM|300|D02|WIX1002 Fundamentals of Programming|Dr. Aminah Rahman|Test 2 arrangement|Dear students,\n\nTest 2 for WIX1002 will be held on {D+2} at 2:00 pm in Dewan Kuliah 1 (DK1), FSKTM. The test covers Week 6 to Week 10 (methods, arrays, file I/O and classes). Please bring your matric card. Duration: 90 minutes.\n\nRegards,\nDr. Aminah
+TELEGRAM|240|D03|UM Student Affairs|Student Affairs|-|REMINDER: Hostel (KK) applications for Semester 2 close on {D+4} at 11:59 pm. Apply through MAYA > Residential. Late applications will not be processed.
+WHATSAPP|180|D04|WIX1002 Group 5|Mei Ling|-|Guys, our group project report and video are due on {D+9} at 11pm on Spectrum. Let's meet tomorrow 3pm at the FSKTM library to split the work.
+SPECTRUM|150|D05|WIA1002 Data Structures|Prof. Lee Wei|Replacement class|The lecture on Thursday is cancelled. A replacement class will be held on {D+3} at 10:00 am in Bilik Kuliah 3. Attendance will be taken.
+TELEGRAM|120|D06|UM Career Centre|Career Centre|-|Join the Tech Career Talk with speakers from local tech companies on {D+6}, 8:30 pm via Zoom. Free e-certificate for all participants. Register through the Career Centre page.
+WHATSAPP|90|D07|FSKTM Y1 2026 Official|Aisyah|-|Anyone selling a used scientific calculator? PM me
+SPECTRUM|60|D08|UM Bursary|Bursary Office|Semester 2 fee payment deadline|Students are reminded to settle the Semester 2 tuition fees by {D+12}. Students with outstanding fees will be blocked from course registration. Pay through MAYA > Finance.
+TELEGRAM|30|D09|FSKTM Announcements|FSKTM Office|-|URGENT: The Faculty Day briefing for all Year 1 students is on {D+1} at 9:00 am in the FSKTM Auditorium. Attendance is compulsory.
+WHATSAPP|15|D10|WIX1002 Group 5|Arif|-|Lab 7 submission is due {D+1} 11.59pm on Spectrum, don't forget!

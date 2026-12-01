@@ -1,0 +1,24 @@
+# UniHub configuration
+# Copy this file to config.txt and fill in your own values.
+# (UniHub creates config.txt from this file on its first run.)
+# config.txt is listed in .gitignore, so your real keys never reach GitHub.
+
+# ---- AI (any OpenAI-compatible "chat completions" endpoint) ----
+# Full URL of the chat completions endpoint from your AI provider's docs.
+# The example below is OpenAI's; replace it with your provider's URL (e.g. ILMU) if different.
+ai_api_url=https://api.openai.com/v1/chat/completions
+ai_api_key=PASTE_YOUR_API_KEY_HERE
+ai_model=PASTE_MODEL_NAME_HERE
+
+# ---- Spectrum (UM's Moodle) ----
+spectrum_url=https://spectrum.um.edu.my
+# Filled in automatically by Sources > Connect Spectrum. Never share it.
+spectrum_token=
+spectrum_poll_minutes=15
+
+# ---- WhatsApp / Telegram through Windows notifications ----
+capture_windows_notifications=true
+notification_poll_seconds=30
+
+# ---- Web GUI ----
+port=8080

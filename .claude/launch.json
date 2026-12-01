@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "unihub",
+      "runtimeExecutable": "java",
+      "runtimeArgs": ["--enable-native-access=ALL-UNNAMED", "-cp", "out;lib/*", "unihub.Main", "--no-browser", "--no-console"],
+      "port": 8080
+    }
+  ]
+}

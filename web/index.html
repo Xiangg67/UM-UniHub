@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UniHub - one inbox for UM notices</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!--
+  UniHub web GUI. This page only displays data: every rule runs in the Java
+  backend (unihub.web.ApiServer -> unihub.service.UniHubService).
+-->
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">U</div>
+      <div>
+        <div class="brand-name">UniHub</div>
+        <div class="brand-sub">One inbox for UM notices</div>
+      </div>
+    </div>
+    <nav class="nav" aria-label="Main">
+      <button class="nav-item active" data-view="inbox"><span>Inbox</span><span class="badge" id="nav-unread" hidden></span></button>
+      <button class="nav-item" data-view="upcoming"><span>Upcoming</span><span class="badge alert" id="nav-overdue" hidden></span></button>
+      <button class="nav-item" data-view="digest"><span>Daily digest</span></button>
+      <button class="nav-item" data-view="sources"><span>Sources</span></button>
+      <button class="nav-item" data-view="reports"><span>Reports</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="ai-pill" class="pill">AI</div>
+      <div id="who" class="small"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="view-title">Inbox</h1>
+        <p id="view-sub" class="muted small"></p>
+      </div>
+      <div class="actions">
+        <button id="btn-paste" class="btn">Paste a notice</button>
+        <button id="btn-sync" class="btn primary">Sync now</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" hidden>
+      <div id="banner-text"></div>
+      <button class="icon-btn" id="banner-close" aria-label="Dismiss message">&times;</button>
+    </div>
+
+    <!-- ===================== Inbox ===================== -->
+    <section id="view-inbox" class="view">
+      <div class="filters">
+        <div class="chips" id="channel-chips" role="group" aria-label="Channel">
+          <button class="chip active" data-channel="">All</button>
+          <button class="chip" data-channel="SPECTRUM">Spectrum</button>
+          <button class="chip" data-channel="WHATSAPP">WhatsApp</button>
+          <button class="chip" data-channel="TELEGRAM">Telegram</button>
+          <button class="chip" data-channel="MANUAL">Added by me</button>
+        </div>
+        <div class="filter-right">
+          <select id="category-filter" aria-label="Category">
+            <option value="">All categories</option>
+            <option value="EXAM">Exam</option>
+            <option value="ASSIGNMENT">Assignment</option>
+            <option value="CLASS">Class change</option>
+            <option value="EVENT">Event</option>
+            <option value="ADMIN">Admin</option>
+            <option value="FINANCE">Finance</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <label class="check"><input type="checkbox" id="unread-filter"> Unread only</label>
+          <input type="search" id="search" placeholder="Search notices" aria-label="Search notices">
+        </div>
+      </div>
+      <div class="split">
+        <ul id="notice-list" class="notice-list" aria-label="Notices"></ul>
+        <article id="notice-detail" class="detail">
+          <div class="empty-state">Select a notice to read it.</div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===================== Upcoming ===================== -->
+    <section id="view-upcoming" class="view" hidden>
+      <div id="reminder-groups"></div>
+      <div class="card">
+        <h3>Add your own reminder</h3>
+        <form id="reminder-form" class="form-row">
+          <input name="title" placeholder="What do you need to remember?" aria-label="Reminder title">
+          <input name="due" type="datetime-local" aria-label="Date and time">
+          <input name="venue" placeholder="Where? (optional)" aria-label="Venue">
+          <button class="btn primary" type="submit">Add reminder</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===================== Daily digest ===================== -->
+    <section id="view-digest" class="view" hidden>
+      <div class="card">
+        <p>UniHub asks the AI to read your unread notices and upcoming reminders and tell you what matters today,
+           what is coming this week, and what only came from an unofficial group and should be double-checked.
+           If the AI is unavailable you still get a basic digest made by UniHub's own rules.</p>
+        <button id="btn-digest" class="btn primary">Write today's digest</button>
+      </div>
+      <div id="digest-out" class="card" hidden>
+        <div id="digest-meta" class="meta-line"></div>
+        <div id="digest-text" class="doc"></div>
+      </div>
+    </section>
+
+    <!-- ===================== Sources ===================== -->
+    <section id="view-sources" class="view" hidden>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-head"><h3>Spectrum</h3><span id="spectrum-state" class="pill"></span></div>
+          <p class="muted small">Official announcements and deadlines from your Spectrum courses, read through the
+             Moodle mobile service (read-only). Your UM password is never given to UniHub.</p>
+          <p class="status-line" id="spectrum-status"></p>
+          <div id="spectrum-connect">
+            <ol class="steps">
+              <li>Open <a id="spectrum-launch" href="#" target="_blank" rel="noopener">the Spectrum sign-in link</a> and sign in with your UM Microsoft account if asked.</li>
+              <li>When the page stops loading, press <kbd>F12</kbd> and open the <b>Console</b> tab. It shows
+                  <code>Failed to launch 'moodlemobile://token=...'</code></li>
+              <li>Copy the whole <code>moodlemobile://token=...</code> part and paste it here.</li>
+            </ol>
+            <form id="spectrum-form" class="form-row">
+              <input name="link" placeholder="moodlemobile://token=..." aria-label="Spectrum link">
+              <button class="btn primary" type="submit">Connect</button>
+            </form>
+          </div>
+          <div id="spectrum-connected" hidden>
+            <button class="btn" id="spectrum-disconnect">Disconnect Spectrum</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>WhatsApp &amp; Telegram</h3><span id="chat-state" class="pill"></span></div>
+          <p class="muted small">UniHub reads the pop-up notifications Windows shows for WhatsApp Desktop and Telegram
+             Desktop. Only the groups below are captured; every other chat is ignored and never saved.</p>
+          <p class="status-line" id="chat-status"></p>
+          <ul id="watch-list" class="watch-list"></ul>
+          <form id="watch-form" class="form-row">
+            <select name="app" aria-label="App">
+              <option value="WHATSAPP">WhatsApp</option>
+              <option value="TELEGRAM">Telegram</option>
+              <option value="ANY">Both</option>
+            </select>
+            <input name="group" placeholder="Group name, e.g. FSKTM Y1 2026" aria-label="Group name">
+            <button class="btn primary" type="submit">Watch</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Demo notices</h3></div>
+          <p class="muted small">No accounts set up yet? Import sample notices from Spectrum, WhatsApp and Telegram
+             (data/demo/demo_feed.txt) to see how UniHub sorts, merges and reminds.</p>
+          <p class="status-line" id="demo-status"></p>
+          <button class="btn primary" id="btn-demo">Import demo notices</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Your profile</h3></div>
+          <form id="profile-form" class="stack">
+            <label>Name <input name="student" aria-label="Name"></label>
+            <label>Matric number <input name="matric" aria-label="Matric number"></label>
+            <div><button class="btn" type="submit">Save profile</button></div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Reports ===================== -->
+    <section id="view-reports" class="view" hidden>
+      <div class="card">
+        <p>The weekly report counts your notices by channel and category, lists unread high-priority notices,
+           reminders for the next 7 days, and chat-only notices to double-check. It is saved as a .txt file in the reports folder.</p>
+        <button id="btn-report" class="btn primary">Generate weekly report</button>
+      </div>
+      <div id="report-out" class="card" hidden>
+        <div id="report-meta" class="meta-line"></div>
+        <pre id="report-text" class="report"></pre>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="paste-dialog" aria-labelledby="paste-title">
+  <form id="paste-form">
+    <h2 id="paste-title">Paste a notice</h2>
+    <p class="muted small">Copy a message from WhatsApp, Telegram or an email and paste it here.
+       UniHub sorts it, checks whether you already have it, and sets a reminder if it has a date.</p>
+    <textarea name="text" rows="9" placeholder="Paste the message here" aria-label="Notice text"></textarea>
+    <div class="form-row">
+      <label>Where did you see it?
+        <select name="channel">
+          <option>WhatsApp</option>
+          <option>Telegram</option>
+          <option>Email</option>
+          <option>Spectrum</option>
+          <option>Other</option>
+        </select>
+      </label>
+      <label>Sender <input name="from" placeholder="optional"></label>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="paste-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="paste-submit">Add notice</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

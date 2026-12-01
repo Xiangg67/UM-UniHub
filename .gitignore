@@ -1,0 +1,14 @@
+# Build output
+build/
+dist/
+out/
+nbproject/private/
+
+# Real secrets: the AI key and Spectrum token live in config.txt
+config.txt
+
+# Personal data created while the app runs (the demo feed in data/demo/ is kept)
+data/*.txt
+data/*.tmp
+data/tmp/
+reports/
