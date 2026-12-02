@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1a1f3a">
   <title>UniHub - one inbox for UM notices</title>
+  <link rel="preload" href="fonts/cabinet-grotesk-800.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/satoshi-variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,184 +14,405 @@
   UniHub web GUI. This page only displays data: every rule runs in the Java
   backend (unihub.web.ApiServer -> unihub.service.UniHubService).
 -->
-<div class="app">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">U</div>
-      <div>
-        <div class="brand-name">UniHub</div>
-        <div class="brand-sub">One inbox for UM notices</div>
-      </div>
-    </div>
-    <nav class="nav" aria-label="Main">
-      <button class="nav-item active" data-view="inbox"><span>Inbox</span><span class="badge" id="nav-unread" hidden></span></button>
-      <button class="nav-item" data-view="upcoming"><span>Upcoming</span><span class="badge alert" id="nav-overdue" hidden></span></button>
-      <button class="nav-item" data-view="digest"><span>Daily digest</span></button>
-      <button class="nav-item" data-view="sources"><span>Sources</span></button>
-      <button class="nav-item" data-view="reports"><span>Reports</span></button>
-    </nav>
-    <div class="sidebar-foot">
-      <div id="ai-pill" class="pill">AI</div>
-      <div id="who" class="small"></div>
-    </div>
-  </aside>
 
-  <main class="main">
-    <header class="topbar">
-      <div>
-        <h1 id="view-title">Inbox</h1>
-        <p id="view-sub" class="muted small"></p>
-      </div>
-      <div class="actions">
-        <button id="btn-paste" class="btn">Paste a notice</button>
-        <button id="btn-sync" class="btn primary">Sync now</button>
-      </div>
-    </header>
+<!-- Icon sprite: referenced with <use href="#i-..."> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 4 14h7l-1.5 8L20 10h-7z" fill="#ffe17c" stroke="none"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 7.2v9.6M6 7.5c0 4 4 4.5 9.8 4.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6.5 3 8.5 3 8.5H3S6 15.5 6 9z"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24"><path d="M2 9.5 12 4.5l10 5-10 5z"/><path d="M6 11.5V17c3.5 2.5 8.5 2.5 12 0v-5.5"/><path d="M22 9.5V15"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 21l1.9-5.4A8.5 8.5 0 1 1 21 11.5z"/></symbol>
+  <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21.5 3 10.5 13.5"/><path d="M21.5 3 15 21l-4.5-7.5L3 9z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 7.5 12 3 3 7.5 12 12z"/><path d="M3 7.5v9L12 21l9-4.5v-9"/><path d="M12 12v9"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.2 4-6.3 8-6.3s7 2.1 8 6.3"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M6 4.5h12V21H6z"/><path d="M9 2.5h6v4H9z"/><path d="M9 11h6M9 15h4"/></symbol>
+</svg>
 
-    <div id="banner" class="banner" hidden>
-      <div id="banner-text"></div>
-      <button class="icon-btn" id="banner-close" aria-label="Dismiss message">&times;</button>
+<!-- ===================== Top navigation ===================== -->
+<nav class="topnav" aria-label="Main">
+  <button class="logo-btn" data-goto="home" aria-label="UniHub home">
+    <span class="logo" aria-hidden="true"><svg><use href="#i-bolt"/></svg></span>
+    <span class="wordmark">UNIHUB</span>
+  </button>
+  <div class="nav">
+    <button class="nav-item active" data-view="home"><span>Home</span></button>
+    <button class="nav-item" data-view="inbox"><span>Inbox</span><span class="badge" id="nav-unread" hidden></span></button>
+    <button class="nav-item" data-view="upcoming"><span>Upcoming</span><span class="badge alert" id="nav-overdue" hidden></span></button>
+    <button class="nav-item" data-view="digest"><span>Digest</span></button>
+    <button class="nav-item" data-view="sources"><span>Sources</span></button>
+    <button class="nav-item" data-view="reports"><span>Reports</span></button>
+  </div>
+  <div class="nav-right">
+    <span id="ai-pill" class="status-ind muted" title="Checking the AI..."><span class="dot"></span><span class="status-text">AI</span></span>
+    <button id="btn-paste" class="btn" data-action="paste">Paste</button>
+    <button id="btn-sync" class="btn primary">Sync now</button>
+  </div>
+</nav>
+
+<main class="main">
+  <header class="topbar" id="topbar" hidden>
+    <div>
+      <span class="eyebrow" id="view-eyebrow">// UniHub</span>
+      <h1 id="view-title">Inbox</h1>
+      <p id="view-sub"></p>
     </div>
+  </header>
 
-    <!-- ===================== Inbox ===================== -->
-    <section id="view-inbox" class="view">
-      <div class="filters">
-        <div class="chips" id="channel-chips" role="group" aria-label="Channel">
-          <button class="chip active" data-channel="">All</button>
-          <button class="chip" data-channel="SPECTRUM">Spectrum</button>
-          <button class="chip" data-channel="WHATSAPP">WhatsApp</button>
-          <button class="chip" data-channel="TELEGRAM">Telegram</button>
-          <button class="chip" data-channel="MANUAL">Added by me</button>
+  <div id="banner" class="banner" hidden>
+    <div id="banner-text"></div>
+    <button class="icon-btn" id="banner-close" aria-label="Dismiss message">&times;</button>
+  </div>
+
+  <!-- ===================== Home ===================== -->
+  <section id="view-home" class="view">
+    <!-- Hero -->
+    <div class="hero">
+      <div class="beacon-signal" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <span class="eyebrow"><span class="status-ind" id="hero-status"><span class="dot"></span></span>// UM notice command center</span>
+        <h1><span class="solid">Every notice.</span><span class="stroke">One inbox.</span></h1>
+        <p class="hero-sub">Spectrum, WhatsApp and Telegram in one place. <b>Sorted by AI</b>, checked for trust,
+          and every date turned into a <b>reminder</b>.</p>
+        <div class="hero-cta">
+          <button class="btn primary big" data-goto="inbox">Open inbox &rarr;</button>
+          <button class="btn big" data-action="paste">Paste a notice</button>
         </div>
-        <div class="filter-right">
-          <select id="category-filter" aria-label="Category">
-            <option value="">All categories</option>
-            <option value="EXAM">Exam</option>
-            <option value="ASSIGNMENT">Assignment</option>
-            <option value="CLASS">Class change</option>
-            <option value="EVENT">Event</option>
-            <option value="ADMIN">Admin</option>
-            <option value="FINANCE">Finance</option>
-            <option value="OTHER">Other</option>
-          </select>
-          <label class="check"><input type="checkbox" id="unread-filter"> Unread only</label>
-          <input type="search" id="search" placeholder="Search notices" aria-label="Search notices">
+        <div class="stat-strip" aria-label="Inbox at a glance">
+          <div class="stat"><b id="stat-unread">-</b><span>Unread</span></div>
+          <div class="stat" id="stat-overdue-box"><b id="stat-overdue">-</b><span>Overdue</span></div>
+          <div class="stat"><b id="stat-total">-</b><span>Notices</span></div>
         </div>
       </div>
-      <div class="split">
-        <ul id="notice-list" class="notice-list" aria-label="Notices"></ul>
-        <article id="notice-detail" class="detail">
-          <div class="empty-state">Select a notice to read it.</div>
+      <svg class="skyline" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 220V160H30V130H55V160H70V105H85V95H100V105H115V150H140V120H170V150H185V80H195V60H200V80H210V150H235V135H260V100H290V135H305V160H330V115H345V90H375V115H390V150H420V70H430V40H434V70H445V150H470V125H500V145H520V95H545V85H570V95H585V140H610V120H640V160H660V100H690V60H700V35H704V60H715V100H735V140H760V110H790V150H810V125H835V75H860V125H880V155H905V105H935V85H950V105H965V145H990V120H1020V160H1040V90H1055V55H1060V90H1075V130H1100V115H1130V150H1150V100H1180V80H1205V100H1220V145H1250V125H1275V160H1295V110H1325V95H1340V140H1370V120H1400V150H1420V135H1440V220Z"/>
+      </svg>
+    </div>
+
+    <!-- Chaos marquee -->
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <div class="marquee-group">
+          <span>Spectrum</span><span>Exams</span><span>WhatsApp</span><span>Deadlines</span><span>Telegram</span>
+          <span>Class changes</span><span>Events</span><span>Reminders</span><span>Finance</span><span>Daily digest</span>
+        </div>
+        <div class="marquee-group">
+          <span>Spectrum</span><span>Exams</span><span>WhatsApp</span><span>Deadlines</span><span>Telegram</span>
+          <span>Class changes</span><span>Events</span><span>Reminders</span><span>Finance</span><span>Daily digest</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Feature grid -->
+    <div class="section">
+      <div class="section-head">
+        <span class="eyebrow">// 01 What it does</span>
+        <h2>Three jobs.<br>Zero missed notices.</h2>
+      </div>
+      <div class="wrap features">
+        <article class="feature">
+          <div class="icon-tile"><svg aria-hidden="true"><use href="#i-sort"/></svg></div>
+          <h3>AI sorts it</h3>
+          <p>Every notice gets a category (exam, assignment, class change, event, admin, finance), a priority and a
+             one-line summary. If the AI is down, UniHub's own keyword rules take over.</p>
+          <button class="link" data-goto="inbox">Open inbox &rarr;</button>
+        </article>
+        <article class="feature">
+          <div class="icon-tile tilt-l"><svg aria-hidden="true"><use href="#i-merge"/></svg></div>
+          <h3>Merges duplicates</h3>
+          <p>The same notice posted on Spectrum, a WhatsApp group and a Telegram channel becomes one card, marked
+             <b>Confirmed</b> once Spectrum carries it. Chat-only notices stay <b>Unverified</b>.</p>
+          <button class="link" data-goto="sources">Set up sources &rarr;</button>
+        </article>
+        <article class="feature">
+          <div class="icon-tile"><svg aria-hidden="true"><use href="#i-bell"/></svg></div>
+          <h3>Reminds you</h3>
+          <p>Dates inside notices become reminders automatically, grouped into overdue, today and this week, and
+             the daily digest tells you what matters first.</p>
+          <button class="link" data-goto="upcoming">See upcoming &rarr;</button>
         </article>
       </div>
-    </section>
+    </div>
 
-    <!-- ===================== Upcoming ===================== -->
-    <section id="view-upcoming" class="view" hidden>
-      <div id="reminder-groups"></div>
+    <!-- How it works (terminal) -->
+    <div class="section how">
+      <div class="section-head">
+        <span class="eyebrow">// 02 How it works</span>
+        <h2>From noise<br>to signal.</h2>
+      </div>
+      <div class="wrap">
+        <ol class="steps-track">
+          <li>
+            <span class="step-num">1</span>
+            <h4>Collect</h4>
+            <p>Reads Spectrum through the Moodle mobile service and the Windows pop-ups for your watched groups.</p>
+            <span class="cmd">fetch spectrum --read-only</span>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <h4>Sort</h4>
+            <p>The AI (or the keyword rules) picks a category, a date, a venue and a priority.</p>
+            <span class="cmd">analyse --category --date</span>
+          </li>
+          <li>
+            <span class="step-num">3</span>
+            <h4>Verify</h4>
+            <p>Matches notices across channels so you know which ones are official.</p>
+            <span class="cmd">merge --match 70%</span>
+          </li>
+          <li>
+            <span class="step-num">4</span>
+            <h4>Remind</h4>
+            <p>Turns dates into reminders and writes a daily digest and a weekly report.</p>
+            <span class="cmd">remind --upcoming 7d</span>
+          </li>
+        </ol>
+        <div class="syslog" aria-live="polite">
+          <div class="syslog-head"><span class="term-label">System log</span><span class="muted" id="syslog-time"></span></div>
+          <ul id="syslog-list"><li><span class="log-tag">....</span><span>Connecting to the UniHub backend</span></li></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Problem vs solution -->
+    <div class="section">
+      <div class="wrap versus">
+        <div class="versus-card problem">
+          <span class="eyebrow">// The problem</span>
+          <h3>Notices everywhere. None official.</h3>
+          <ul>
+            <li>Announcements are split across Spectrum, WhatsApp groups and Telegram channels.</li>
+            <li>No single channel is the official one, so you check all of them, all day.</li>
+            <li>Exam dates and venue changes get buried under chat messages.</li>
+            <li>A forwarded rumour looks exactly like a real notice.</li>
+          </ul>
+        </div>
+        <div class="versus-card solution">
+          <span class="eyebrow">// The fix</span>
+          <h3>One inbox. Every source.</h3>
+          <ul>
+            <li>Every notice in one list, most important first.</li>
+            <li>Trust labels: Official, Confirmed or Unverified.</li>
+            <li>Duplicates merged, never counted twice.</li>
+            <li>Dates turned into reminders, plus an AI daily digest.</li>
+          </ul>
+          <button class="btn" data-goto="inbox">Go to inbox &rarr;</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Latest signals (real notices from the inbox) -->
+    <div class="section">
+      <div class="section-head">
+        <span class="eyebrow">// 03 Latest signals</span>
+        <h2>Straight from<br>your inbox.</h2>
+        <p>The two most important unread notices right now. Select one to open it.</p>
+      </div>
+      <div class="wrap signals" id="signals"></div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="site-foot">
+      <div class="wrap">
+        <div class="foot-grid">
+          <div class="foot-brand">
+            <button class="logo-btn" data-goto="home" aria-label="UniHub home">
+              <span class="logo" aria-hidden="true"><svg><use href="#i-bolt"/></svg></span>
+              <span class="wordmark">UNIHUB</span>
+            </button>
+            <p>One inbox for UM notices from Spectrum, WhatsApp and Telegram.</p>
+            <div class="icon-row">
+              <button class="icon-box" data-channel-goto="SPECTRUM" aria-label="Show Spectrum notices" title="Spectrum notices"><svg aria-hidden="true"><use href="#i-cap"/></svg></button>
+              <button class="icon-box" data-channel-goto="WHATSAPP" aria-label="Show WhatsApp notices" title="WhatsApp notices"><svg aria-hidden="true"><use href="#i-chat"/></svg></button>
+              <button class="icon-box" data-channel-goto="TELEGRAM" aria-label="Show Telegram notices" title="Telegram notices"><svg aria-hidden="true"><use href="#i-plane"/></svg></button>
+              <button class="icon-box" data-action="paste" aria-label="Paste a notice" title="Paste a notice"><svg aria-hidden="true"><use href="#i-paste"/></svg></button>
+            </div>
+          </div>
+          <div class="foot-col">
+            <h4>Views</h4>
+            <ul>
+              <li><button class="foot-link" data-goto="inbox">Inbox</button></li>
+              <li><button class="foot-link" data-goto="upcoming">Upcoming</button></li>
+              <li><button class="foot-link" data-goto="digest">Daily digest</button></li>
+              <li><button class="foot-link" data-goto="reports">Reports</button></li>
+            </ul>
+          </div>
+          <div class="foot-col">
+            <h4>Sources</h4>
+            <ul>
+              <li>Spectrum: <b id="foot-spectrum">-</b></li>
+              <li>Chat groups: <b id="foot-watch">-</b></li>
+              <li><button class="foot-link" data-goto="sources">Manage sources</button></li>
+            </ul>
+          </div>
+          <div class="foot-col">
+            <h4>System</h4>
+            <ul>
+              <li>Student: <b id="who">-</b></li>
+              <li>AI: <b id="foot-ai">-</b></li>
+              <li>Notices stored: <b id="foot-total">-</b></li>
+            </ul>
+          </div>
+        </div>
+        <div class="foot-bottom">
+          <span>UniHub &middot; WIX1002 group project &middot; Universiti Malaya</span>
+          <span class="status-ind" id="foot-status"><span class="dot"></span><span class="status-text">Connecting</span></span>
+        </div>
+      </div>
+    </footer>
+  </section>
+
+  <!-- ===================== Inbox ===================== -->
+  <section id="view-inbox" class="view" hidden>
+    <div class="filters">
+      <div class="chips" id="channel-chips" role="group" aria-label="Channel">
+        <button class="chip active" data-channel="">All</button>
+        <button class="chip" data-channel="SPECTRUM">Spectrum</button>
+        <button class="chip" data-channel="WHATSAPP">WhatsApp</button>
+        <button class="chip" data-channel="TELEGRAM">Telegram</button>
+        <button class="chip" data-channel="MANUAL">Added by me</button>
+      </div>
+      <div class="filter-right">
+        <select id="category-filter" aria-label="Category">
+          <option value="">All categories</option>
+          <option value="EXAM">Exam</option>
+          <option value="ASSIGNMENT">Assignment</option>
+          <option value="CLASS">Class change</option>
+          <option value="EVENT">Event</option>
+          <option value="ADMIN">Admin</option>
+          <option value="FINANCE">Finance</option>
+          <option value="OTHER">Other</option>
+        </select>
+        <label class="check"><input type="checkbox" id="unread-filter"> Unread only</label>
+        <input type="search" id="search" placeholder="Search notices" aria-label="Search notices">
+      </div>
+    </div>
+    <div class="split">
+      <ul id="notice-list" class="notice-list" aria-label="Notices"></ul>
+      <article id="notice-detail" class="detail">
+        <div class="empty-state">Select a notice to read it.</div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ===================== Upcoming ===================== -->
+  <section id="view-upcoming" class="view" hidden>
+    <div id="reminder-groups" class="timeline"></div>
+    <div class="card">
+      <h3>Add your own reminder</h3>
+      <form id="reminder-form" class="form-row">
+        <input name="title" placeholder="What do you need to remember?" aria-label="Reminder title">
+        <input name="due" type="datetime-local" aria-label="Date and time">
+        <input name="venue" placeholder="Where? (optional)" aria-label="Venue">
+        <button class="btn primary" type="submit">Add reminder</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ===================== Daily digest ===================== -->
+  <section id="view-digest" class="view" hidden>
+    <div class="card">
+      <p>UniHub asks the AI to read your unread notices and upcoming reminders and tell you what matters today,
+         what is coming this week, and what only came from an unofficial group and should be double-checked.
+         If the AI is unavailable you still get a basic digest made by UniHub's own rules.</p>
+      <button id="btn-digest" class="btn primary">Write today's digest</button>
+    </div>
+    <div id="digest-out" class="card terminal" hidden>
+      <div id="digest-meta" class="meta-line"></div>
+      <div id="digest-text" class="doc"></div>
+    </div>
+  </section>
+
+  <!-- ===================== Sources ===================== -->
+  <section id="view-sources" class="view" hidden>
+    <div class="grid2">
       <div class="card">
-        <h3>Add your own reminder</h3>
-        <form id="reminder-form" class="form-row">
-          <input name="title" placeholder="What do you need to remember?" aria-label="Reminder title">
-          <input name="due" type="datetime-local" aria-label="Date and time">
-          <input name="venue" placeholder="Where? (optional)" aria-label="Venue">
-          <button class="btn primary" type="submit">Add reminder</button>
+        <div class="card-head">
+          <div class="icon-tile"><svg aria-hidden="true"><use href="#i-cap"/></svg></div>
+          <h3>Spectrum</h3><span id="spectrum-state" class="pill"></span>
+        </div>
+        <p class="muted small">Official announcements and deadlines from your Spectrum courses, read through the
+           Moodle mobile service (read-only). Your UM password is never given to UniHub.</p>
+        <p class="status-line" id="spectrum-status"></p>
+        <div id="spectrum-connect">
+          <ol class="steps">
+            <li>Open <a id="spectrum-launch" href="#" target="_blank" rel="noopener">the Spectrum sign-in link</a> and sign in with your UM Microsoft account if asked.</li>
+            <li>When the page stops loading, press <kbd>F12</kbd> and open the <b>Console</b> tab. It shows
+                <code>Failed to launch 'moodlemobile://token=...'</code></li>
+            <li>Copy the whole <code>moodlemobile://token=...</code> part and paste it here.</li>
+          </ol>
+          <form id="spectrum-form" class="form-row">
+            <input name="link" placeholder="moodlemobile://token=..." aria-label="Spectrum link">
+            <button class="btn primary" type="submit">Connect</button>
+          </form>
+        </div>
+        <div id="spectrum-connected" hidden>
+          <button class="btn danger" id="spectrum-disconnect">Disconnect Spectrum</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="icon-tile tilt-l"><svg aria-hidden="true"><use href="#i-chat"/></svg></div>
+          <h3>WhatsApp &amp; Telegram</h3><span id="chat-state" class="pill"></span>
+        </div>
+        <p class="muted small">UniHub reads the pop-up notifications Windows shows for WhatsApp Desktop and Telegram
+           Desktop. Only the groups below are captured; every other chat is ignored and never saved.</p>
+        <p class="status-line" id="chat-status"></p>
+        <ul id="watch-list" class="watch-list"></ul>
+        <form id="watch-form" class="form-row">
+          <select name="app" aria-label="App">
+            <option value="WHATSAPP">WhatsApp</option>
+            <option value="TELEGRAM">Telegram</option>
+            <option value="ANY">Both</option>
+          </select>
+          <input name="group" placeholder="Group name, e.g. FSKTM Y1 2026" aria-label="Group name">
+          <button class="btn primary" type="submit">Watch</button>
         </form>
       </div>
-    </section>
 
-    <!-- ===================== Daily digest ===================== -->
-    <section id="view-digest" class="view" hidden>
       <div class="card">
-        <p>UniHub asks the AI to read your unread notices and upcoming reminders and tell you what matters today,
-           what is coming this week, and what only came from an unofficial group and should be double-checked.
-           If the AI is unavailable you still get a basic digest made by UniHub's own rules.</p>
-        <button id="btn-digest" class="btn primary">Write today's digest</button>
+        <div class="card-head">
+          <div class="icon-tile"><svg aria-hidden="true"><use href="#i-box"/></svg></div>
+          <h3>Demo notices</h3>
+        </div>
+        <p class="muted small">No accounts set up yet? Import sample notices from Spectrum, WhatsApp and Telegram
+           (data/demo/demo_feed.txt) to see how UniHub sorts, merges and reminds.</p>
+        <p class="status-line" id="demo-status"></p>
+        <button class="btn primary" id="btn-demo">Import demo notices</button>
       </div>
-      <div id="digest-out" class="card" hidden>
-        <div id="digest-meta" class="meta-line"></div>
-        <div id="digest-text" class="doc"></div>
-      </div>
-    </section>
 
-    <!-- ===================== Sources ===================== -->
-    <section id="view-sources" class="view" hidden>
-      <div class="grid2">
-        <div class="card">
-          <div class="card-head"><h3>Spectrum</h3><span id="spectrum-state" class="pill"></span></div>
-          <p class="muted small">Official announcements and deadlines from your Spectrum courses, read through the
-             Moodle mobile service (read-only). Your UM password is never given to UniHub.</p>
-          <p class="status-line" id="spectrum-status"></p>
-          <div id="spectrum-connect">
-            <ol class="steps">
-              <li>Open <a id="spectrum-launch" href="#" target="_blank" rel="noopener">the Spectrum sign-in link</a> and sign in with your UM Microsoft account if asked.</li>
-              <li>When the page stops loading, press <kbd>F12</kbd> and open the <b>Console</b> tab. It shows
-                  <code>Failed to launch 'moodlemobile://token=...'</code></li>
-              <li>Copy the whole <code>moodlemobile://token=...</code> part and paste it here.</li>
-            </ol>
-            <form id="spectrum-form" class="form-row">
-              <input name="link" placeholder="moodlemobile://token=..." aria-label="Spectrum link">
-              <button class="btn primary" type="submit">Connect</button>
-            </form>
-          </div>
-          <div id="spectrum-connected" hidden>
-            <button class="btn" id="spectrum-disconnect">Disconnect Spectrum</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>WhatsApp &amp; Telegram</h3><span id="chat-state" class="pill"></span></div>
-          <p class="muted small">UniHub reads the pop-up notifications Windows shows for WhatsApp Desktop and Telegram
-             Desktop. Only the groups below are captured; every other chat is ignored and never saved.</p>
-          <p class="status-line" id="chat-status"></p>
-          <ul id="watch-list" class="watch-list"></ul>
-          <form id="watch-form" class="form-row">
-            <select name="app" aria-label="App">
-              <option value="WHATSAPP">WhatsApp</option>
-              <option value="TELEGRAM">Telegram</option>
-              <option value="ANY">Both</option>
-            </select>
-            <input name="group" placeholder="Group name, e.g. FSKTM Y1 2026" aria-label="Group name">
-            <button class="btn primary" type="submit">Watch</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Demo notices</h3></div>
-          <p class="muted small">No accounts set up yet? Import sample notices from Spectrum, WhatsApp and Telegram
-             (data/demo/demo_feed.txt) to see how UniHub sorts, merges and reminds.</p>
-          <p class="status-line" id="demo-status"></p>
-          <button class="btn primary" id="btn-demo">Import demo notices</button>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Your profile</h3></div>
-          <form id="profile-form" class="stack">
-            <label>Name <input name="student" aria-label="Name"></label>
-            <label>Matric number <input name="matric" aria-label="Matric number"></label>
-            <div><button class="btn" type="submit">Save profile</button></div>
-          </form>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===================== Reports ===================== -->
-    <section id="view-reports" class="view" hidden>
       <div class="card">
-        <p>The weekly report counts your notices by channel and category, lists unread high-priority notices,
-           reminders for the next 7 days, and chat-only notices to double-check. It is saved as a .txt file in the reports folder.</p>
-        <button id="btn-report" class="btn primary">Generate weekly report</button>
+        <div class="card-head">
+          <div class="icon-tile tilt-l"><svg aria-hidden="true"><use href="#i-user"/></svg></div>
+          <h3>Your profile</h3>
+        </div>
+        <form id="profile-form" class="stack">
+          <label>Name <input name="student" aria-label="Name"></label>
+          <label>Matric number <input name="matric" aria-label="Matric number"></label>
+          <div><button class="btn" type="submit">Save profile</button></div>
+        </form>
       </div>
-      <div id="report-out" class="card" hidden>
-        <div id="report-meta" class="meta-line"></div>
-        <pre id="report-text" class="report"></pre>
-      </div>
-    </section>
-  </main>
-</div>
+    </div>
+  </section>
+
+  <!-- ===================== Reports ===================== -->
+  <section id="view-reports" class="view" hidden>
+    <div class="card">
+      <p>The weekly report counts your notices by channel and category, lists unread high-priority notices,
+         reminders for the next 7 days, and chat-only notices to double-check. It is saved as a .txt file in the reports folder.</p>
+      <button id="btn-report" class="btn primary">Generate weekly report</button>
+    </div>
+    <div id="report-out" class="card terminal" hidden>
+      <div id="report-meta" class="meta-line"></div>
+      <pre id="report-text" class="report"></pre>
+    </div>
+  </section>
+</main>
 
 <dialog id="paste-dialog" aria-labelledby="paste-title">
   <form id="paste-form">
+    <span class="eyebrow">// Manual input</span>
     <h2 id="paste-title">Paste a notice</h2>
     <p class="muted small">Copy a message from WhatsApp, Telegram or an email and paste it here.
        UniHub sorts it, checks whether you already have it, and sets a reminder if it has a date.</p>

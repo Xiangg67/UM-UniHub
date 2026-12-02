@@ -6,22 +6,30 @@
  * this page talks to with fetch() calls to /api/... (see docs/API.md).
  */
 
-const state = { view: 'inbox', channel: '', category: '', unreadOnly: false, q: '', selectedId: null };
+const state = { view: 'home', channel: '', category: '', unreadOnly: false, q: '', selectedId: null };
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 const field = (form, name) => form.elements.namedItem(name);
 
+// view name -> [page title, subtitle, small label above the title]
 const VIEWS = {
-  inbox: ['Inbox', 'Every notice from Spectrum, WhatsApp and Telegram in one place, most important first.'],
-  upcoming: ['Upcoming', 'Reminders UniHub created from the dates in your notices, plus your own.'],
-  digest: ['Daily digest', 'A short AI summary of what needs your attention.'],
-  sources: ['Sources', 'Where UniHub collects notices from.'],
-  reports: ['Reports', 'Reports are saved as .txt files in the reports folder.'],
+  home: ['Home', '', ''],
+  inbox: ['Inbox', 'Every notice from Spectrum, WhatsApp and Telegram in one place, most important first.', '// 01 Notices'],
+  upcoming: ['Upcoming', 'Reminders UniHub created from the dates in your notices, plus your own.', '// 02 Reminders'],
+  digest: ['Daily digest', 'A short AI summary of what needs your attention.', '// 03 AI briefing'],
+  sources: ['Sources', 'Where UniHub collects notices from.', '// 04 Inputs'],
+  reports: ['Reports', 'Reports are saved as .txt files in the reports folder.', '// 05 Weekly report'],
 };
 const TRUST_TEXT = { OFFICIAL: 'Official', CONFIRMED: 'Confirmed', UNVERIFIED: 'Unverified', USER_ADDED: 'Added by you' };
 const APP_NAMES = { WHATSAPP: 'WhatsApp', TELEGRAM: 'Telegram', ANY: 'Both' };
 const BUCKETS = [['OVERDUE', 'Overdue'], ['TODAY', 'Today'], ['THIS_WEEK', 'Next 7 days'], ['LATER', 'Later']];
+const AI_TEXT = { READY: 'AI ready', OFFLINE: 'AI offline', NOT_SET_UP: 'AI not set up' };
+// words worth highlighting in the "Latest signals" quotes (run on already-escaped text)
+const KEY_WORDS = new RegExp('\\b(exams?|quiz(?:zes)?|tests?|midterms?|finals?|deadlines?|due|submit\\w*|submission'
+  + '|cancel+ed|postponed|replac\\w+|resched\\w*|moved|venue|today|tomorrow|tonight'
+  + '|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\\d{1,2}(?::\\d{2})?\\s?(?:am|pm)|\\d{1,2}:\\d{2}'
+  + '|\\d{1,2}\\s(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\w*)\\b', 'gi');
 
 /* ---------- talking to the Java backend ---------- */
 
@@ -106,14 +114,19 @@ function showView(view) {
   $('#banner').hidden = true;
   Object.keys(VIEWS).forEach((name) => { $('#view-' + name).hidden = name !== view; });
   $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  $('#view-title').textContent = VIEWS[view][0];
-  $('#view-sub').textContent = VIEWS[view][1];
+  const [title, sub, eyebrow] = VIEWS[view];
+  $('#topbar').hidden = view === 'home';
+  $('#view-title').textContent = title;
+  $('#view-sub').textContent = sub;
+  $('#view-eyebrow').textContent = eyebrow;
+  document.title = view === 'home' ? 'UniHub - one inbox for UM notices' : title + ' - UniHub';
   refreshView(true);
 }
 
 async function refreshView(full) {
   try {
-    if (state.view === 'inbox') await loadNotices();
+    if (state.view === 'home') await loadHome();
+    else if (state.view === 'inbox') await loadNotices();
     else if (state.view === 'upcoming') await loadReminders();
     else if (state.view === 'sources') await loadSources(full);
   } catch (e) {
@@ -121,17 +134,103 @@ async function refreshView(full) {
   }
 }
 
+/** Sets a status light (dot + optional text) to ok / warn / muted / offline. */
+function setLight(selector, kind, text) {
+  const light = $(selector);
+  light.className = 'status-ind' + (kind === 'ok' ? '' : ' ' + kind);
+  const label = light.querySelector('.status-text');
+  if (label && text !== undefined) label.textContent = text;
+}
+
+function setOffline() {
+  setLight('#ai-pill', 'offline', 'Offline');
+  setLight('#foot-status', 'offline', 'Backend offline');
+  setLight('#hero-status', 'offline');
+  $('#ai-pill').title = 'Cannot reach the UniHub backend.';
+}
+
 async function loadStatus() {
-  const s = await api('/status');
+  let s;
+  try {
+    s = await api('/status');
+  } catch (e) {
+    setOffline();
+    throw e;
+  }
   setBadge('#nav-unread', s.unread);
   setBadge('#nav-overdue', s.overdue);
-  const pill = $('#ai-pill');
-  const labels = { READY: 'AI ready', OFFLINE: 'AI offline', NOT_SET_UP: 'AI not set up' };
-  pill.textContent = labels[s.aiState] || s.aiState;
-  pill.className = 'pill ' + (s.aiState === 'READY' ? 'ok' : s.aiState === 'OFFLINE' ? 'warn' : 'muted');
-  pill.title = s.aiMessage;
-  $('#who').textContent = s.student + ' · ' + s.total + ' notices';
+
+  const aiText = AI_TEXT[s.aiState] || s.aiState;
+  setLight('#ai-pill', s.aiState === 'READY' ? 'ok' : s.aiState === 'OFFLINE' ? 'warn' : 'muted', aiText);
+  $('#ai-pill').title = s.aiMessage;
+  setLight('#foot-status', 'ok', 'System online');
+  setLight('#hero-status', 'ok');
+
+  // home: stat strip and footer
+  $('#stat-unread').textContent = s.unread;
+  $('#stat-overdue').textContent = s.overdue;
+  $('#stat-total').textContent = s.total;
+  $('#stat-overdue-box').classList.toggle('alert', s.overdue > 0);
+  $('#who').textContent = s.student || 'Not set';
+  $('#foot-ai').textContent = aiText;
+  $('#foot-total').textContent = s.total;
+  $('#foot-spectrum').textContent = s.spectrumConnected ? 'Connected' : 'Not connected';
+  $('#foot-watch').textContent = s.watchCount + ' watched';
   return s;
+}
+
+/* ---------- home ---------- */
+
+async function loadHome() {
+  const [status, unread] = await Promise.all([loadStatus(), api('/notices?unread=true')]);
+  renderSyslog(status);
+  let notices = unread.notices;
+  if (!notices.length && status.total > 0) notices = (await api('/notices')).notices;
+  renderSignals(notices.slice(0, 2));
+}
+
+function renderSyslog(s) {
+  const rows = s.sources.map((src) => {
+    const [kind, label] = !src.ready ? ['off', 'OFF']
+      : src.lastRun === 'never' ? ['idle', 'IDLE']
+        : /missing|not found|first|could not|error|fail|unavailable/i.test(src.status || '') ? ['warn', 'WARN'] : ['ok', 'OK'];
+    const when = src.lastRun === 'never' ? 'not checked yet' : 'last check ' + src.lastRun;
+    const detail = src.status && src.status.toLowerCase() !== when ? ' - ' + esc(src.status) : '';
+    return `<li><span class="log-tag ${kind}">[${label}]</span><span><b>${esc(src.name)}</b>: ${esc(when)}${detail}</span></li>`;
+  });
+  const aiKind = s.aiState === 'READY' ? ['ok', 'OK'] : s.aiState === 'OFFLINE' ? ['warn', 'WARN'] : ['off', 'OFF'];
+  rows.push(`<li><span class="log-tag ${aiKind[0]}">[${aiKind[1]}]</span><span><b>AI helper</b>: ${esc(s.aiMessage || AI_TEXT[s.aiState] || '')}</span></li>`);
+  $('#syslog-list').innerHTML = rows.join('');
+  $('#syslog-time').textContent = 'updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function highlight(text) {
+  return esc(text).replace(KEY_WORDS, '<mark>$&</mark>');
+}
+
+function renderSignals(notices) {
+  const box = $('#signals');
+  if (!notices.length) {
+    box.innerHTML = `<article class="signal-card example">
+        <span class="quote-mark" aria-hidden="true">&ldquo;</span>
+        <blockquote>Your inbox is empty. <mark>Import the demo notices</mark>, connect Spectrum or paste a notice,
+          and the most important ones will show up here.</blockquote>
+        <div class="sig-meta"><button class="btn small primary" data-goto="sources">Go to sources &rarr;</button></div>
+      </article>`;
+    return;
+  }
+  box.innerHTML = notices.map((n) => {
+    const due = n.eventFriendly ? `<span class="due${n.eventPassed ? ' passed' : ''}">${esc(n.eventFriendly)}</span>` : '';
+    return `<article class="signal-card p-${esc(n.priority)}" data-open-notice="${esc(n.id)}" tabindex="0" role="button"
+        aria-label="Open notice: ${esc(n.title)}">
+        <span class="quote-mark" aria-hidden="true">&ldquo;</span>
+        <blockquote>${highlight(n.summary || n.preview || n.title)}</blockquote>
+        <div class="sig-meta"><span class="chan c-${esc(n.channel)}">${esc(n.sourceLabel)}</span>
+          <span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>
+          <span class="prio">${esc(n.priority)}</span>${due}
+          <span class="sig-title">${esc(n.title)}</span></div>
+      </article>`;
+  }).join('');
 }
 
 /* ---------- inbox ---------- */
@@ -270,7 +369,9 @@ async function loadReminders() {
   box.innerHTML = BUCKETS.map(([key, label]) => {
     const items = data.reminders.filter((r) => r.bucket === key);
     if (!items.length) return '';
-    return `<div class="group g-${key}"><h3>${label} <span class="muted">(${items.length})</span></h3>
+    return `<div class="group g-${key}">
+      <div class="group-head"><span class="step-num" aria-hidden="true">${items.length}</span>
+        <h3>${label} <span class="muted">(${items.length})</span></h3></div>
       <ul class="reminders">${items.map(reminderItem).join('')}</ul></div>`;
   }).join('');
 }
@@ -395,8 +496,47 @@ async function writeReport() {
 
 /* ---------- wiring ---------- */
 
+function openPaste() {
+  $('#paste-form').reset();
+  $('#paste-dialog').showModal();
+}
+
+/** Shows the inbox filtered to one channel (footer icon boxes). */
+function gotoChannel(channel) {
+  state.channel = channel;
+  $$('#channel-chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.channel === channel));
+  showView('inbox');
+}
+
+/** Links and buttons anywhere on the page: data-goto, data-action, data-channel-goto, data-open-notice. */
+function handleShortcut(target) {
+  if (target.dataset.goto) {
+    showView(target.dataset.goto);
+  } else if (target.dataset.action === 'paste') {
+    openPaste();
+  } else if (target.dataset.channelGoto !== undefined) {
+    gotoChannel(target.dataset.channelGoto);
+  } else if (target.dataset.openNotice) {
+    showView('inbox');
+    openNotice(target.dataset.openNotice);
+  }
+}
+
 function wireEvents() {
   $$('.nav-item').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+  document.addEventListener('click', (ev) => {
+    const target = ev.target.closest('[data-goto], [data-action], [data-channel-goto], [data-open-notice]');
+    if (!target) return;
+    ev.preventDefault();
+    handleShortcut(target);
+  });
+  document.addEventListener('keydown', (ev) => {
+    const card = ev.target.closest && ev.target.closest('[data-open-notice]');
+    if (card && (ev.key === 'Enter' || ev.key === ' ')) {
+      ev.preventDefault();
+      handleShortcut(card);
+    }
+  });
   $('#banner-close').addEventListener('click', () => { $('#banner').hidden = true; });
   $('#btn-sync').addEventListener('click', syncNow);
   $('#btn-demo').addEventListener('click', importDemo);
@@ -430,12 +570,6 @@ function wireEvents() {
 
   // inbox list: open a notice by click or Enter
   $('#notice-list').addEventListener('click', (ev) => {
-    const goto = ev.target.closest('[data-goto]');
-    if (goto) {
-      ev.preventDefault();
-      showView(goto.dataset.goto);
-      return;
-    }
     const item = ev.target.closest('.notice');
     if (item) openNotice(item.dataset.id);
   });
@@ -536,11 +670,7 @@ function wireEvents() {
     }
   });
 
-  // paste dialog
-  $('#btn-paste').addEventListener('click', () => {
-    $('#paste-form').reset();
-    $('#paste-dialog').showModal();
-  });
+  // paste dialog (opened by any [data-action="paste"] button)
   $('#paste-cancel').addEventListener('click', () => $('#paste-dialog').close());
   $('#paste-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -570,7 +700,7 @@ function wireEvents() {
 
 async function init() {
   wireEvents();
-  showView('inbox');
+  showView('home');
   try {
     await loadStatus();
   } catch (e) {

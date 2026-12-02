@@ -79,6 +79,8 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 
 **How the frontend connects to the backend:** `Main` starts `ApiServer`, which listens on `127.0.0.1:8080`. The page calls `fetch('/api/notices')` and similar addresses. `ApiServer` passes each request to `UniHubService` and returns JSON built by hand. The JavaScript only displays the results; every rule runs in Java. See [docs/API.md](docs/API.md).
 
+**Look and fonts:** the GUI uses a dark "noir neo-brutalist" style (navy-black surfaces, one yellow accent, 2px black borders, hard shadows). Its three fonts (Cabinet Grotesk, Satoshi, Space Grotesk) are bundled in `web/fonts/`, so it looks the same without internet. Sources and licences are listed in [web/fonts/README.txt](web/fonts/README.txt).
+
 ### Classes (33 Java classes in src, plus the SelfTest class)
 
 | Package | Classes |

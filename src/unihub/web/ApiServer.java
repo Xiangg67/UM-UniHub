@@ -357,7 +357,7 @@ public class ApiServer implements HttpHandler {
 
     // ===================== static files =====================
 
-    /** Sends index.html, styles.css or app.js from the web folder. */
+    /** Sends index.html, styles.css, app.js or a font from the web folder. */
     private void serveFile(HttpExchange ex, String path) throws IOException {
         String method = ex.getRequestMethod();
         if (!method.equals("GET") && !method.equals("HEAD")) {
@@ -393,6 +393,9 @@ public class ApiServer implements HttpHandler {
         }
         if (name.endsWith(".png")) {
             return "image/png";
+        }
+        if (name.endsWith(".woff2")) {
+            return "font/woff2";
         }
         return "application/octet-stream";
     }
