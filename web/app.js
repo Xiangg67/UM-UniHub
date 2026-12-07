@@ -190,7 +190,8 @@ async function loadHome() {
 }
 
 function renderSyslog(s) {
-  const rows = s.sources.map((src) => {
+  // hide a notification source that only works on the other operating system
+  const rows = s.sources.filter((src) => src.forThisComputer !== false).map((src) => {
     const [kind, label] = !src.ready ? ['off', 'OFF']
       : src.lastRun === 'never' ? ['idle', 'IDLE']
         : /missing|not found|first|could not|error|fail|unavailable/i.test(src.status || '') ? ['warn', 'WARN'] : ['ok', 'OK'];
@@ -399,7 +400,9 @@ async function loadSources(full) {
   $('#spectrum-connected').hidden = !spectrum.connected;
   if (full) $('#spectrum-launch').href = spectrum.launchUrl;
 
-  const chat = find('WhatsApp');
+  // there is one WhatsApp/Telegram source per operating system: use this computer's one
+  const chats = status.sources.filter((s) => s.name.startsWith('WhatsApp'));
+  const chat = chats.find((s) => s.forThisComputer) || chats[0];
   const chatOk = chat && chat.ready && chat.lastRun !== 'never' && !/missing|not found|first|could not/i.test(chat.status);
   $('#chat-state').textContent = !chat || !chat.ready ? 'Off' : chatOk ? 'Watching' : 'Needs setup';
   $('#chat-state').className = 'pill ' + (chatOk ? 'ok' : 'warn');

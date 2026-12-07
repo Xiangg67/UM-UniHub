@@ -393,6 +393,9 @@ public class ConsoleMenu {
         NoticeSource[] sources = service.getSources();
         for (int i = 0; i < sources.length; i++) {
             NoticeSource s = sources[i];
+            if (!s.isForThisComputer()) {
+                continue;               // e.g. the Windows source on a Mac
+            }
             String last = s.getLastRun() == null ? "never" : DateUtil.friendly(s.getLastRun(), now);
             System.out.println("  " + s.getName() + (s.isReady() ? " [on]" : " [off]"));
             System.out.println("      last check: " + last + " - " + s.getLastStatus());

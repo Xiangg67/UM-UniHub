@@ -16,8 +16,9 @@ spectrum_url=https://spectrum.um.edu.my
 spectrum_token=
 spectrum_poll_minutes=15
 
-# ---- WhatsApp / Telegram through Windows notifications ----
+# ---- WhatsApp / Telegram through Windows or macOS notifications ----
 capture_windows_notifications=true
+capture_mac_notifications=true
 notification_poll_seconds=30
 
 # ---- Web GUI ----
