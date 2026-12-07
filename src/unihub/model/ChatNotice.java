@@ -3,8 +3,8 @@ package unihub.model;
 import java.time.LocalDateTime;
 
 /**
- * A notice captured from a WhatsApp or Telegram group through the Windows
- * notification centre. Chat groups are not an official channel, so a chat
+ * A notice captured from a WhatsApp or Telegram group through the Windows or
+ * macOS notification centre. Chat groups are not an official channel, so a chat
  * notice stays UNVERIFIED until the same notice also arrives on Spectrum.
  */
 public class ChatNotice extends Notice {
