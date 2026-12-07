@@ -227,8 +227,8 @@ function renderSignals(notices) {
         <span class="quote-mark" aria-hidden="true">&ldquo;</span>
         <blockquote>${highlight(n.summary || n.preview || n.title)}</blockquote>
         <div class="sig-meta"><span class="chan c-${esc(n.channel)}">${esc(n.sourceLabel)}</span>
-          <span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>
           <span class="prio">${esc(n.priority)}</span>${due}
+          <span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>
           <span class="sig-title">${esc(n.title)}</span></div>
       </article>`;
   }).join('');
@@ -264,8 +264,8 @@ function noticeItem(n) {
   return `<li class="${classes.join(' ')}" data-id="${esc(n.id)}" tabindex="0">
       <div class="notice-top"><span class="chan c-${esc(n.channel)}">${esc(n.sourceLabel)}</span><span>${esc(n.received)}</span></div>
       <div class="notice-title">${esc(n.title)}</div>
-      <div class="notice-meta"><span class="prio">${esc(n.priority)}</span><span class="tag">${esc(n.category)}</span>`
-    + `<span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>${multi}${due}</div>
+      <div class="notice-meta"><span class="prio">${esc(n.priority)}</span>${due}<span class="tag">${esc(n.category)}</span>`
+    + `<span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>${multi}</div>
     </li>`;
 }
 

@@ -41,6 +41,8 @@
   --warn: #ffb35c;
   --whatsapp: #4ade80;
   --telegram: #7cc8ff;
+  --spectrum: #b9a6ff;        /* source marker only (yellow is kept for selection/unread) */
+  --text-soft: #d6d9e6;       /* neutral label text that still reads clearly */
   --ink: #000000;
 
   /* borders, shadows, shapes */
@@ -199,26 +201,30 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .pill.warn { background: var(--beacon); color: var(--ink); border-color: #000; }
 .pill.err { background: var(--high); color: var(--ink); border-color: #000; }
 .pill.muted { color: var(--text-2); }
-.tag.multi { color: var(--beacon); border-color: var(--beacon); }
+/* Only priority is coloured on a card (red / orange / grey); everything else stays neutral. */
+.tag.multi { color: var(--text-soft); border-color: var(--slate); }
 .p-HIGH .prio { background: var(--high); color: var(--ink); border-color: #000; }
-.p-MEDIUM .prio { color: var(--beacon); border-color: var(--beacon); }
-.due { color: var(--text); border-color: var(--text-2); letter-spacing: .02em; }
+.p-MEDIUM .prio { color: var(--warn); border-color: var(--warn); }
+.due { color: var(--text); border-color: var(--slate); letter-spacing: .02em; }
 .due.passed { color: var(--text-2); border-color: var(--slate); text-decoration: line-through; }
-.t-OFFICIAL { background: var(--beacon); color: var(--ink); border-color: #000; }
-.t-CONFIRMED { background: var(--ok); color: var(--ink); border-color: #000; }
-.t-UNVERIFIED { color: var(--warn); border: 2px dashed var(--warn); }
+.t-OFFICIAL, .t-CONFIRMED { background: transparent; color: var(--text-soft); border-color: var(--slate); }
+.t-UNVERIFIED { color: var(--text-2); border: 2px dashed var(--slate); }
 .t-USER_ADDED { color: var(--text-2); }
+span.trust.t-OFFICIAL::before { content: "\2713\00a0"; }
+span.trust.t-CONFIRMED::before { content: "\2713\2713\00a0"; }
+span.trust.t-UNVERIFIED::before { content: "?\00a0"; }
 
-/* channel labels with a square marker */
+/* channel labels: grey name, coloured square marker */
 .chan {
   display: inline-flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--f-mono); font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--text-2);
 }
-.chan::before { content: ""; width: 8px; height: 8px; background: currentColor; margin-right: 7px; flex-shrink: 0; }
-.c-SPECTRUM { color: var(--beacon); }
-.c-WHATSAPP { color: var(--whatsapp); }
-.c-TELEGRAM { color: var(--telegram); }
-.c-MANUAL { color: var(--text-2); }
+.chan::before { content: ""; width: 8px; height: 8px; background: var(--chan-color, var(--text-2)); margin-right: 7px; flex-shrink: 0; }
+.c-SPECTRUM { --chan-color: var(--spectrum); }
+.c-WHATSAPP { --chan-color: var(--whatsapp); }
+.c-TELEGRAM { --chan-color: var(--telegram); }
+.c-MANUAL { --chan-color: var(--text-2); }
 
 /* =====================================================================
    Layout: main column, page header, banner, toast
@@ -502,9 +508,10 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 }
 .notice:hover { transform: translateY(-2px); box-shadow: var(--sh-s), var(--glow); }
 .notice.p-HIGH { border-left-color: var(--high); }
-.notice.p-MEDIUM { border-left-color: var(--beacon); }
+.notice.p-MEDIUM { border-left-color: var(--warn); }
 .notice.selected { border-color: var(--beacon); box-shadow: var(--sh-s), var(--glow); }
 .notice.selected.p-HIGH { border-left-color: var(--high); }
+.notice.selected.p-MEDIUM { border-left-color: var(--warn); }
 .notice-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); }
 .notice-top > span:last-child { font-family: var(--f-mono); font-size: 11.5px; flex-shrink: 0; }
 .notice-title { margin: 6px 0 10px; color: var(--text-2); font-weight: 500; line-height: 1.35; }
