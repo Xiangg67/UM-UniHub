@@ -12,6 +12,8 @@ public class AnalysisResult {
 
     public static final String BY_AI = "AI";
     public static final String BY_RULES = "RULES";
+    /** analysedBy of a notice the student has edited: they checked every field themselves. */
+    public static final String BY_STUDENT = "EDITED";
 
     private String title = "";
     private String category = "OTHER";

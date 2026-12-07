@@ -66,6 +66,7 @@ Start from a fresh copy with demo data. Take one screenshot and record one clip 
 1. Home page (hero with live counts, "How it works", latest signals, footer)
 2. Inbox: channel filters, search, an open notice showing trust label, AI summary, priority and reminders
 3. Paste a notice: the AI sorts it (category, priority, summary), and a date in it creates a reminder
+3b. Paste a notice from a **made-up** screenshot (never a real class chat): the AI finds each notice in the picture, you review them, and they are added together
 4. Paste the **same** text again, choosing a different "Where did you see it?": it gets **merged** ("Already in your inbox, so it was merged into …"), not added twice
 5. Upcoming: reminders grouped as Overdue / Today / Next 7 days; add a reminder; mark one done
 6. Daily digest (AI)

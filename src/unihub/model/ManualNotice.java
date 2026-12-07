@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
  */
 public class ManualNotice extends Notice {
 
-    private final String channel;
+    private String channel;
 
     /**
      * @param channel where the student saw it, e.g. "WhatsApp", "Email" or "Other"
@@ -52,5 +52,16 @@ public class ManualNotice extends Notice {
 
     public String getPastedFrom() {
         return channel;
+    }
+
+    /** Changes where the student saw it, e.g. "Telegram" (when they edit the notice). */
+    public void setPastedFrom(String channel) {
+        this.channel = channel == null ? "" : channel.trim();
+    }
+
+    /** The student added this notice themselves, so they may correct it later. */
+    @Override
+    public boolean isEditable() {
+        return true;
     }
 }

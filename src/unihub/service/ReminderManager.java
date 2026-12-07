@@ -95,11 +95,25 @@ public class ReminderManager {
 
     /** Business rule 6: deletes the pending reminders of a deleted notice. Returns how many. */
     public int removePendingForNotice(String noticeId) {
+        return removePending(noticeId, null);
+    }
+
+    /**
+     * Deletes a notice's pending reminders at exactly that time, for example
+     * its automatic reminder when the student changes the notice's date.
+     * Returns how many.
+     */
+    public int removePendingAt(String noticeId, LocalDateTime due) {
+        return due == null ? 0 : removePending(noticeId, due);
+    }
+
+    /** Deletes a notice's pending reminders (only those at due, unless due is null), shifting the array left. */
+    private int removePending(String noticeId, LocalDateTime due) {
         int removed = 0;
         int i = 0;
         while (i < reminderCount) {
             Reminder r = reminders[i];
-            if (r.getNoticeId().equalsIgnoreCase(noticeId) && r.isPending()) {
+            if (r.getNoticeId().equalsIgnoreCase(noticeId) && r.isPending() && (due == null || r.getDue().equals(due))) {
                 for (int j = i; j < reminderCount - 1; j++) {
                     reminders[j] = reminders[j + 1];
                 }

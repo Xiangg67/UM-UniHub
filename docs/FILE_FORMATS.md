@@ -39,7 +39,7 @@ TYPE|id|receivedAt|sourceRef|title|sender|category|aiPriority|read|confirmations
 | 10 | alsoSeenOn | the other channels, comma-separated |
 | 11 | eventTime | the date the notice is about (empty if none) |
 | 12 | venue | place, or empty |
-| 13 | analysedBy | `AI`, `RULES` (AI unavailable) or `SPECTRUM` (calendar data) |
+| 13 | analysedBy | `AI`, `RULES` (AI unavailable), `SPECTRUM` (calendar data) or `EDITED` (the student corrected a notice they added) |
 | 14 | summary | one-sentence summary |
 | 15 | body | the full text |
 | 16+ | extra | `SPECTRUM`: courseName, url · `CHAT`: app (`WHATSAPP`/`TELEGRAM`), groupName · `MANUAL`: where the student saw it |

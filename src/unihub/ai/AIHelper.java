@@ -22,7 +22,10 @@ import unihub.util.TextUtil;
  * It sends the prompt to an OpenAI-compatible "chat completions" endpoint
  * with java.net.HttpURLConnection, builds the JSON request and reads the JSON
  * reply with plain String methods (JsonUtil), and saves every reply to
- * data/ai_log.txt. The URL, key and model come from config.txt.
+ * data/ai_log.txt. The URL, key and model come from config.txt. Requests
+ * with a picture can use a separate model that is better at reading images
+ * (ai_vision_model). Every request asks for temperature 0, so the same notice
+ * gets the same answer each time.
  *
  * When the key is missing or the internet is down it throws
  * AIServiceException, and the caller shows a fallback message instead.
@@ -39,6 +42,7 @@ public class AIHelper {
     private final String apiUrl;
     private final String apiKey;
     private final String model;
+    private final String visionModel;
     private final FileManager files;
 
     /** Last problem, or null when the last request worked. Read by the status screen. */
@@ -51,10 +55,24 @@ public class AIHelper {
      * @param files  used to append replies to ai_log.txt
      */
     public AIHelper(String apiUrl, String apiKey, String model, FileManager files) {
+        this(apiUrl, apiKey, model, "", files);
+    }
+
+    /**
+     * @param visionModel model used for requests with a picture, e.g. ilmu-vision-v1.3;
+     *                    empty means use model for pictures too
+     */
+    public AIHelper(String apiUrl, String apiKey, String model, String visionModel, FileManager files) {
         this.apiUrl = TextUtil.safe(apiUrl).trim();
         this.apiKey = TextUtil.safe(apiKey).trim();
         this.model = TextUtil.safe(model).trim();
+        this.visionModel = TextUtil.safe(visionModel).trim();
         this.files = files;
+    }
+
+    /** The model a request uses: the vision model for a picture when one is set, otherwise the normal model. */
+    public String modelFor(boolean withImage) {
+        return withImage && !AppConfig.isMissing(visionModel) ? visionModel : model;
     }
 
     /** True when config.txt has a URL, a real key and a model name. */
@@ -82,6 +100,19 @@ public class AIHelper {
      *         connection, or the AI service returns an error
      */
     public String ask(String prompt) throws AIServiceException {
+        return ask(prompt, null);
+    }
+
+    /**
+     * Sends one prompt together with a picture, for example a screenshot of a
+     * notice, and returns the AI's reply. The model in config.txt must be one
+     * that can read images. The picture is never saved or logged.
+     *
+     * @param imageDataUrl the picture as "data:image/jpeg;base64,...", or null for text only
+     * @throws AIServiceException when there is no API key, no internet
+     *         connection, or the AI service returns an error
+     */
+    public String ask(String prompt, String imageDataUrl) throws AIServiceException {
         if (!isConfigured()) {
             throw fail("No AI key set up. Add ai_api_key, ai_api_url and ai_model to config.txt (see README).");
         }
@@ -95,7 +126,7 @@ public class AIHelper {
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Authorization", "Bearer " + apiKey);
 
-            byte[] body = buildRequestJson(model, prompt).getBytes(StandardCharsets.UTF_8);
+            byte[] body = buildRequestJson(modelFor(imageDataUrl != null), prompt, imageDataUrl).getBytes(StandardCharsets.UTF_8);
             try (OutputStream out = connection.getOutputStream()) {
                 out.write(body);
             }
@@ -129,12 +160,32 @@ public class AIHelper {
 
     /**
      * Builds the request body by hand:
-     * {"model":"...","messages":[{"role":"user","content":"..."}]}
+     * {"model":"...","temperature":0,"messages":[{"role":"user","content":"..."}]}
+     * Temperature 0 makes the model give its most likely answer every time,
+     * so the same notice is read and sorted the same way each time.
      */
     public static String buildRequestJson(String model, String prompt) {
+        return buildRequestJson(model, prompt, null);
+    }
+
+    /**
+     * Builds the request body, with a picture when imageDataUrl is not null.
+     * With a picture, "content" becomes a list of two parts, the format
+     * OpenAI-compatible services (including ILMU) use for image input:
+     * "content":[{"type":"text","text":"..."},{"type":"image_url","image_url":{"url":"data:image/..."}}]
+     */
+    public static String buildRequestJson(String model, String prompt, String imageDataUrl) {
+        String content;
+        if (imageDataUrl == null) {
+            content = "\"" + JsonUtil.escape(prompt) + "\"";
+        } else {
+            content = "[{\"type\":\"text\",\"text\":\"" + JsonUtil.escape(prompt) + "\"},"
+                    + "{\"type\":\"image_url\",\"image_url\":{\"url\":\"" + JsonUtil.escape(imageDataUrl) + "\"}}]";
+        }
         return "{"
                 + "\"model\":\"" + JsonUtil.escape(model) + "\","
-                + "\"messages\":[{\"role\":\"user\",\"content\":\"" + JsonUtil.escape(prompt) + "\"}]"
+                + "\"temperature\":0,"
+                + "\"messages\":[{\"role\":\"user\",\"content\":" + content + "}]"
                 + "}";
     }
 

@@ -414,10 +414,32 @@
   <form id="paste-form">
     <span class="eyebrow">// Manual input</span>
     <h2 id="paste-title">Paste a notice</h2>
-    <p class="muted small">Copy a message from WhatsApp, Telegram or an email and paste it here.
+    <p class="muted small">Copy a message from WhatsApp, Telegram or an email and paste it here, or add a screenshot.
        UniHub sorts it, checks whether you already have it, and sets a reminder if it has a date.</p>
+    <div id="paste-drop" class="drop-zone">
+      <div class="drop-line">
+        <span>Drop screenshots or .txt files here, press <kbd>Ctrl</kbd>+<kbd>V</kbd>, or</span>
+        <button type="button" class="btn small" id="paste-file-btn">Choose files</button>
+        <input type="file" id="paste-file" accept="image/png,image/jpeg,image/webp,.txt,text/plain" multiple hidden>
+      </div>
+      <div id="paste-queue" hidden>
+        <ul id="paste-thumbs" class="thumb-list"></ul>
+        <div class="drop-image-actions">
+          <button type="button" class="btn small primary" id="paste-read">Read pictures</button>
+          <button type="button" class="btn small ghost" id="paste-clear">Remove all pictures</button>
+        </div>
+      </div>
+      <p class="muted small drop-note">Pictures are sent to the AI to be read. UniHub doesn't save them.</p>
+    </div>
+    <div id="paste-review" hidden>
+      <span class="eyebrow">// Notices to add</span>
+      <p class="muted small">Check each notice: fix anything the AI misread, set where you saw it and who sent it,
+         remove what you don't need, or add one the AI missed.</p>
+      <ol id="paste-found" class="found-list"></ol>
+      <button type="button" class="btn small" id="paste-add-card">+ Add another notice</button>
+    </div>
     <textarea name="text" rows="9" placeholder="Paste the message here" aria-label="Notice text"></textarea>
-    <div class="form-row">
+    <div class="form-row" id="paste-meta">
       <label>Where did you see it?
         <select name="channel">
           <option>WhatsApp</option>
