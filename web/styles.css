@@ -608,6 +608,44 @@ dialog::backdrop {
 dialog h2 { font-size: 2rem; text-transform: uppercase; line-height: .95; margin-bottom: 10px; }
 dialog p { margin-bottom: 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; }
+dialog { max-height: 92vh; overflow-y: auto; }
+
+/* screenshot / file upload inside the paste dialog */
+.drop-zone {
+  margin-bottom: 14px; padding: 14px 16px; border: 2px dashed var(--slate); background: var(--noir);
+  transition: border-color .15s, box-shadow .15s;
+}
+.drop-zone.dragging { border-color: var(--beacon); box-shadow: var(--glow); }
+.drop-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
+.drop-zone kbd {
+  font-family: var(--f-mono); font-size: 11px; padding: 1px 6px; border: 2px solid #000;
+  background: var(--gunmetal); color: var(--beacon);
+}
+.thumb-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.thumb-list li { position: relative; width: 96px; display: flex; flex-direction: column; gap: 6px; }
+.thumb-list img { width: 96px; height: 96px; object-fit: cover; border: var(--border); box-shadow: var(--sh-s); background: #000; }
+.thumb-list .mono { overflow-wrap: anywhere; color: var(--text-2); font-size: 11px; line-height: 1.25; }
+.thumb-list .icon-btn { position: absolute; top: -8px; right: -8px; background: var(--charcoal); border: 2px solid #000; }
+.drop-image-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.drop-note { margin: 10px 0 0 !important; }
+.found-list { list-style: none; margin: 8px 0 14px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.found-list li { border: var(--border); background: var(--noir); padding: 12px; box-shadow: var(--sh-s); }
+.found-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.found-no { font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--beacon); }
+.found-head .posted { flex: 1; font-family: var(--f-mono); font-size: 11px; color: var(--text-2); }
+.found-head [data-discard] { margin-left: auto; }
+.found-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.found-meta label {
+  display: flex; flex-direction: column; gap: 6px; flex: 1 1 160px; font-family: var(--f-mono); font-size: 11px;
+  font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2);
+}
+.found-when { margin: -2px 0 10px !important; color: var(--text); }
+.found-when.warn { color: var(--warn); }
+.found-meta input[type="date"]::-webkit-calendar-picker-indicator,
+.found-meta input[type="time"]::-webkit-calendar-picker-indicator { filter: invert(.85) sepia(1) saturate(4) hue-rotate(5deg); cursor: pointer; }
+.found-meta select, .found-meta input {
+  font-family: var(--f-body); font-size: 14px; letter-spacing: normal; text-transform: none; font-weight: 400; padding: 7px 10px;
+}
 
 /* =====================================================================
    Responsive
@@ -680,3 +718,10 @@ dialog p { margin-bottom: 14px; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .feature:hover, .notice:hover { transform: none; }
 }
+
+/* editing a notice the student added */
+.edit-form label { font-family: var(--f-mono); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); display: flex; flex-direction: column; gap: 6px; }
+.edit-form input, .edit-form select, .edit-form textarea { font-family: var(--f-body); font-size: 14.5px; letter-spacing: normal; text-transform: none; font-weight: 400; }
+.edit-form .form-row { margin-top: 0; }
+.edit-form input[type="date"]::-webkit-calendar-picker-indicator,
+.edit-form input[type="time"]::-webkit-calendar-picker-indicator { filter: invert(.85) sepia(1) saturate(4) hue-rotate(5deg); cursor: pointer; }

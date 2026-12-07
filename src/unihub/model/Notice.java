@@ -90,6 +90,15 @@ public abstract class Notice {
         return "";
     }
 
+    /**
+     * True when the student may change this notice after adding it. Notices
+     * from Spectrum, WhatsApp and Telegram stay exactly as they arrived, so
+     * the default is false; ManualNotice overrides it.
+     */
+    public boolean isEditable() {
+        return false;
+    }
+
     // ===================== business rule 3: priority =====================
 
     /** Returns HIGH, MEDIUM or LOW. It is worked out again each time, so it rises as a date gets closer. */
@@ -254,12 +263,27 @@ public abstract class Notice {
         return title;
     }
 
+    /** Changes the title (used when the student edits a notice they added). */
+    public void setTitle(String title) {
+        this.title = TextUtil.safe(title).trim();
+    }
+
     public String getSender() {
         return sender;
     }
 
+    /** Changes who sent it (used when the student edits a notice they added). */
+    public void setSender(String sender) {
+        this.sender = TextUtil.safe(sender).trim();
+    }
+
     public String getBody() {
         return body;
+    }
+
+    /** Changes the full text (used when the student edits a notice they added). */
+    public void setBody(String body) {
+        this.body = TextUtil.safe(body).trim();
     }
 
     public LocalDateTime getReceivedAt() {

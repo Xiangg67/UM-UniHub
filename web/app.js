@@ -268,6 +268,71 @@ function noticeItem(n) {
     </li>`;
 }
 
+const CATEGORY_NAMES = ['EXAM', 'ASSIGNMENT', 'CLASS', 'EVENT', 'ADMIN', 'FINANCE', 'OTHER'];
+
+/** <option> tags for a list of values, with the current one selected. */
+function optionsFor(values, current) {
+  return values.map((v) => `<option${v === current ? ' selected' : ''}>${esc(v)}</option>`).join('');
+}
+
+/**
+ * Replaces the notice detail with a form to correct a notice the student
+ * added (only shown when the backend says it is editable). Java checks every
+ * field again and moves the notice's reminder when the date changes.
+ */
+function renderEditForm(n) {
+  const [date, time] = n.eventTime ? n.eventTime.split(' ') : ['', ''];
+  const channels = ['WhatsApp', 'Telegram', 'Email', 'Spectrum', 'Other'];
+  const detail = $('#notice-detail');
+  detail.innerHTML = `
+    <span class="eyebrow">// Edit notice ${esc(n.id)}</span>
+    <h2>Edit your notice</h2>
+    <p class="muted small">Correct anything you or the AI got wrong. If you change the date, the reminder moves with it.</p>
+    <form id="edit-form" class="stack edit-form">
+      <label>Title <input name="title" value="${esc(n.title)}" maxlength="120" required></label>
+      <div class="form-row">
+        <label>Where did you see it? <select name="channel">${optionsFor(channels, n.pastedFrom || 'Other')}</select></label>
+        <label>Sender <input name="from" value="${esc(n.sender)}" placeholder="optional"></label>
+      </div>
+      <div class="form-row">
+        <label>Category <select name="category">${optionsFor(CATEGORY_NAMES, n.category)}</select></label>
+        <label>Importance <select name="priority">${optionsFor(['HIGH', 'MEDIUM', 'LOW'], n.aiPriority)}</select></label>
+      </div>
+      <div class="form-row">
+        <label>Date <input type="date" name="eventDate" value="${esc(date)}"></label>
+        <label>Start time <input type="time" name="eventTime" value="${esc(time)}"></label>
+        <label>Venue <input name="venue" value="${esc(n.venue)}" placeholder="optional"></label>
+      </div>
+      <p class="muted small">Leave the date empty if the notice has no date. Without a time, 9:00 AM is used (11:59 PM for a deadline).</p>
+      <label>Summary <textarea name="summary" rows="2" maxlength="300">${esc(n.summary)}</textarea></label>
+      <label>Notice text <textarea name="text" rows="8">${esc(n.body)}</textarea></label>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="edit-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="edit-save">Save changes</button>
+      </div>
+    </form>`;
+  $('#edit-cancel').addEventListener('click', () => openNotice(n.id));
+  $('#edit-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const button = $('#edit-save');
+    setBusy(button, true, 'Saving…');
+    try {
+      const values = {};
+      ['title', 'channel', 'from', 'category', 'priority', 'eventDate', 'eventTime', 'venue', 'summary', 'text']
+        .forEach((name) => { values[name] = field(form, name).value; });
+      const r = await api('/notices/' + encodeURIComponent(n.id) + '/edit', 'POST', values);
+      toast(r.message + (r.reminder ? ' Reminder set for ' + r.reminder.dueFriendly + '.' : ''), 'ok');
+      await loadNotices();
+      openNotice(n.id);
+    } catch (e) {
+      toast(e.message, 'error');
+      setBusy(button, false);
+    }
+  });
+  field($('#edit-form'), 'title').focus();
+}
+
 async function openNotice(id) {
   state.selectedId = id;
   $$('#notice-list .notice').forEach((li) => li.classList.toggle('selected', li.dataset.id === id));
@@ -285,7 +350,9 @@ async function openNotice(id) {
 function renderDetail(n, reminders) {
   const byAI = n.analysedBy === 'AI';
   const aiLabel = byAI ? 'AI summary'
-    : n.analysedBy === 'SPECTRUM' ? 'From the Spectrum calendar' : 'Summary (keyword rules, AI was unavailable)';
+    : n.analysedBy === 'SPECTRUM' ? 'From the Spectrum calendar'
+    : n.analysedBy === 'EDITED' ? 'Your checked details (edited by you)'
+    : 'Summary (keyword rules, AI was unavailable)';
   const facts = [['Category', n.category], ['Priority', n.priority]];
   if (n.eventFriendly) facts.push(['When', n.eventFriendly + (n.eventPassed ? ' (passed)' : '')]);
   if (n.venue) facts.push(['Where', n.venue]);
@@ -318,6 +385,7 @@ function renderDetail(n, reminders) {
     <h3>Original message</h3>
     <div class="original">${esc(n.body)}</div>
     <div class="detail-actions">${link}
+      ${n.editable ? '<button class="btn primary" id="btn-edit">Edit</button>' : ''}
       <button class="btn" id="btn-unread">Mark unread</button>
       <button class="btn danger" id="btn-delete">Delete</button>
     </div>`;
@@ -332,6 +400,9 @@ function renderDetail(n, reminders) {
       toast(e.message, 'error');
     }
   });
+  if (n.editable) {
+    $('#btn-edit').addEventListener('click', () => renderEditForm(n));
+  }
   $('#btn-unread').addEventListener('click', async () => {
     try {
       await api('/notices/' + encodeURIComponent(n.id) + '/unread', 'POST', {});
@@ -498,7 +569,276 @@ async function writeReport() {
 
 function openPaste() {
   $('#paste-form').reset();
+  clearPicture();
   $('#paste-dialog').showModal();
+}
+
+/* ---------- paste dialog: screenshots and files ---------- */
+
+// pictures waiting to be read ({id, name, dataUrl}) and the notices to add (one card each), or null before any
+const paste = { images: [], found: null, nextId: 1 };
+const MAX_PICTURE_SIDE = 2000;   // longest side in pixels after shrinking; keeps chat text readable
+const MAX_PICTURES = 10;         // pictures waiting at once; each one is a separate AI request
+const PASTE_CHANNELS = ['WhatsApp', 'Telegram', 'Email', 'Spectrum', 'Other'];
+
+/** Forgets every picture and card, and shows the plain text box again. */
+function clearPicture() {
+  paste.images = [];
+  paste.found = null;
+  renderQueue();
+  $('#paste-review').hidden = true;
+  $('#paste-found').innerHTML = '';
+  $('#paste-file').value = '';
+  field($('#paste-form'), 'text').hidden = false;
+  $('#paste-meta').hidden = false;
+  $('#paste-submit').textContent = 'Add notice';
+}
+
+/**
+ * Files from the picker, a drop or Ctrl+V. Pictures wait in the queue until
+ * "Read pictures"; each .txt file becomes a notice card straight away.
+ */
+async function takeFiles(fileList) {
+  const files = Array.from(fileList || []);
+  const skipped = [];
+  for (const file of files) {
+    if (['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      if (paste.images.length >= MAX_PICTURES) {
+        skipped.push(file.name + ' (at most ' + MAX_PICTURES + ' pictures at a time)');
+        continue;
+      }
+      try {
+        paste.images.push({ id: paste.nextId++, name: file.name || 'Pasted screenshot', dataUrl: await shrinkPicture(file) });
+      } catch (e) {
+        skipped.push(file.name + ' (could not be opened)');
+      }
+    } else if (file.type === 'text/plain' || /\.txt$/i.test(file.name)) {
+      if (file.size > 60000) {
+        skipped.push(file.name + ' (too long for one notice)');
+        continue;
+      }
+      appendCard({ sender: '', channel: '', posted: '', text: await file.text(), source: file.name });
+    } else {
+      skipped.push(file.name + ' (use PNG, JPG, WebP or .txt)');
+    }
+  }
+  renderQueue();
+  if (skipped.length) toast('Not added: ' + skipped.join(', ') + '.', 'error');
+}
+
+/** Shows the waiting pictures as thumbnails, each with its own remove button. */
+function renderQueue() {
+  $('#paste-thumbs').innerHTML = paste.images.map((p) => `
+    <li>
+      <img src="${p.dataUrl}" alt="">
+      <span class="mono small">${esc(p.name)}</span>
+      <button type="button" class="icon-btn" data-unqueue="${p.id}" aria-label="Remove ${esc(p.name)}" title="Remove">&times;</button>
+    </li>`).join('');
+  $('#paste-queue').hidden = paste.images.length === 0;
+  const n = paste.images.length;
+  $('#paste-read').textContent = n === 1 ? 'Read picture' : 'Read ' + n + ' pictures';
+}
+
+/** Draws the picture on a canvas no bigger than MAX_PICTURE_SIDE and returns it as a JPEG data: URL. */
+async function shrinkPicture(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, MAX_PICTURE_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff';   // transparent PNGs get a white background, not black
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Sends the pictures to Java one at a time; the AI copies out the notices in
+ * each, and they are added as cards. A picture that fails stays in the queue
+ * so it can be tried again.
+ */
+async function readPictures() {
+  const button = $('#paste-read');
+  const waiting = paste.images.slice();
+  const total = waiting.length;
+  let found = 0;
+  const empty = [];
+  let error = null;
+  button.disabled = true;
+  try {
+    for (let i = 0; i < waiting.length; i++) {
+      button.textContent = total === 1 ? 'Reading…' : 'Reading ' + (i + 1) + ' of ' + total + '…';
+      try {
+        const r = await api('/notices/read-image', 'POST', { image: waiting[i].dataUrl });
+        r.notices.forEach((n) => appendCard({ ...n, source: waiting[i].name, fromPicture: true }));
+        found += r.count;
+        if (!r.count) empty.push(waiting[i].name);
+        paste.images = paste.images.filter((p) => p.id !== waiting[i].id);
+      } catch (e) {
+        error = e.message;
+        break;   // usually the same problem for every picture (no key, offline)
+      }
+    }
+  } finally {
+    button.disabled = false;
+    renderQueue();
+  }
+  let text = 'Found ' + found + (found === 1 ? ' notice' : ' notices') + '.';
+  if (empty.length) text += ' No notice found in ' + empty.join(', ') + '.';
+  if (error) {
+    toast((found ? text + ' ' : '') + error, 'error');
+  } else {
+    toast(text, empty.length ? 'error' : 'ok');
+  }
+}
+
+/** Switches the dialog to the card list; text already typed in the box becomes the first card. */
+function ensureReview() {
+  if (paste.found) return;
+  paste.found = [];
+  $('#paste-review').hidden = false;
+  const box = field($('#paste-form'), 'text');
+  box.hidden = true;
+  $('#paste-meta').hidden = true;
+  if (box.value.trim()) {
+    appendCard({ sender: field($('#paste-form'), 'from').value, channel: field($('#paste-form'), 'channel').value,
+      posted: '', text: box.value, source: 'Typed' });
+    box.value = '';
+  }
+}
+
+/** Adds one notice card to the list. */
+function appendCard(n) {
+  ensureReview();
+  paste.found.push(n);
+  $('#paste-found').insertAdjacentHTML('beforeend', foundCard(n, paste.found.length - 1));
+  describeWhen($('#paste-found li:last-child'));
+  updateAddButton();
+}
+
+/**
+ * Writes the card's date in words ("Tuesday 8 December, 7:00 PM") so a wrong
+ * weekday is easy to spot, and says when no time or no date was found.
+ */
+function describeWhen(li) {
+  const note = li.querySelector('.found-when');
+  const date = li.querySelector('input[name="found-date"]').value;
+  const time = li.querySelector('input[name="found-time"]').value;
+  const fromPicture = note.dataset.picture === '1';
+  if (!date) {
+    note.textContent = fromPicture
+      ? 'No date found in this notice. Add one if it has a date.'
+      : 'Leave the date empty to let UniHub find it in the text.';
+    note.className = 'found-when small muted';
+    return;
+  }
+  const day = new Date(date + 'T00:00');
+  let text = day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  if (time) {
+    const [h, m] = time.split(':').map(Number);
+    text += ', ' + ((h + 11) % 12 + 1) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM');
+  } else {
+    text += '. No time is written in this notice, so none was guessed: add one if you know it, '
+      + 'otherwise the reminder uses 9:00 AM (11:59 PM for a deadline).';
+  }
+  note.textContent = text;
+  note.className = 'found-when small' + (time ? '' : ' warn');
+}
+
+/**
+ * One notice card: where it was seen (the AI's guess, or the dialog's choice),
+ * its own sender, which picture or file it came from, the posted time if the
+ * picture showed one, the text, and Remove.
+ */
+function foundCard(n, i) {
+  const guess = PASTE_CHANNELS.find((c) => c.toLowerCase() === String(n.channel || '').toLowerCase());
+  const chosen = guess || field($('#paste-form'), 'channel').value;
+  const options = PASTE_CHANNELS.map((c) => `<option${c === chosen ? ' selected' : ''}>${c}</option>`).join('');
+  const details = [n.source ? 'From ' + n.source : '', n.posted ? 'Posted ' + n.posted : ''].filter(Boolean).join(' · ');
+  return `
+    <li data-index="${i}">
+      <div class="found-head">
+        <span class="found-no mono"></span>
+        <span class="posted">${esc(details)}</span>
+        <button type="button" class="btn small danger" data-discard>Remove</button>
+      </div>
+      <div class="found-meta">
+        <label>Where did you see it? <select name="found-channel">${options}</select></label>
+        <label>Sender <input name="found-sender" value="${esc(n.sender)}" placeholder="optional"></label>
+      </div>
+      <div class="found-meta">
+        <label>Date <input type="date" name="found-date" value="${esc(n.eventDate || '')}"></label>
+        <label>Start time <input type="time" name="found-time" value="${esc(n.eventTime || '')}"></label>
+      </div>
+      <p class="found-when small" data-picture="${n.fromPicture ? '1' : ''}" data-stated="${n.timeStated ? '1' : ''}"></p>
+      <textarea name="found-text" rows="5" aria-label="Notice text" placeholder="Type or paste the notice">${esc(n.text)}</textarea>
+    </li>`;
+}
+
+/** Adds an empty card for a notice the AI missed. */
+function addEmptyCard() {
+  appendCard({ sender: '', channel: '', posted: '', text: '', source: '' });
+  $('#paste-found li:last-child textarea').focus();
+}
+
+/** Numbers the cards and shows "Add 2 notices" on the button. */
+function updateAddButton() {
+  const cards = $$('#paste-found li');
+  cards.forEach((li, i) => { li.querySelector('.found-no').textContent = 'Notice ' + (i + 1); });
+  $('#paste-submit').textContent = 'Add ' + cards.length + (cards.length === 1 ? ' notice' : ' notices');
+}
+
+/**
+ * The date fields to send for a card. A card read from a picture always sends
+ * its date ("" means it has none); a typed or .txt card sends one only when the
+ * student picked a date, otherwise the AI finds it in the text.
+ */
+function cardDate(li, found) {
+  const eventDate = li.querySelector('input[name="found-date"]').value;
+  const eventTime = li.querySelector('input[name="found-time"]').value;
+  if (!found.fromPicture && !eventDate) return {};
+  return { eventDate, eventTime };
+}
+
+/** Adds every card through the normal POST /api/notices, one after another, each with its own channel and sender. */
+async function addFoundNotices() {
+  const items = $$('#paste-found li');
+  if (!items.length) {
+    throw new Error('There are no notices left. Add one, or take the picture away to type a notice instead.');
+  }
+  const empty = items.findIndex((li) => !li.querySelector('textarea').value.trim());
+  if (empty >= 0) {
+    throw new Error('Notice ' + (empty + 1) + ' is empty. Type its text or take it out with Remove.');
+  }
+  const done = { added: 0, merged: 0, reminders: 0, failed: 0, lastId: null, aiMessage: null, error: null };
+  for (const li of items) {
+    const found = paste.found[Number(li.dataset.index)];
+    try {
+      const r = await api('/notices', 'POST', {
+        text: li.querySelector('textarea').value,
+        channel: li.querySelector('select[name="found-channel"]').value,
+        from: li.querySelector('input[name="found-sender"]').value,
+        posted: found.posted,
+        ...cardDate(li, found),
+      });
+      if (r.merged) done.merged++; else done.added++;
+      if (r.reminder) done.reminders++;
+      if (!r.usedAI) done.aiMessage = r.message;
+      done.lastId = r.notice.id;
+    } catch (e) {
+      done.failed++;
+      done.error = e.message;
+    }
+  }
+  return done;
 }
 
 /** Shows the inbox filtered to one channel (footer icon boxes). */
@@ -672,10 +1012,70 @@ function wireEvents() {
 
   // paste dialog (opened by any [data-action="paste"] button)
   $('#paste-cancel').addEventListener('click', () => $('#paste-dialog').close());
+  $('#paste-file-btn').addEventListener('click', () => $('#paste-file').click());
+  $('#paste-file').addEventListener('change', async (ev) => {
+    await takeFiles(ev.target.files);
+    ev.target.value = '';   // so choosing the same file again still works
+  });
+  $('#paste-read').addEventListener('click', readPictures);
+  $('#paste-clear').addEventListener('click', () => {
+    paste.images = [];
+    renderQueue();
+  });
+  $('#paste-thumbs').addEventListener('click', (ev) => {
+    const button = ev.target.closest('[data-unqueue]');
+    if (button) {
+      paste.images = paste.images.filter((p) => p.id !== Number(button.dataset.unqueue));
+      renderQueue();
+    }
+  });
+  $('#paste-add-card').addEventListener('click', addEmptyCard);
+  $('#paste-found').addEventListener('input', (ev) => {
+    if (ev.target.name === 'found-date' || ev.target.name === 'found-time') describeWhen(ev.target.closest('li'));
+  });
+  $('#paste-found').addEventListener('click', (ev) => {
+    const button = ev.target.closest('[data-discard]');
+    if (button) {
+      button.closest('li').remove();
+      updateAddButton();
+    }
+  });
+  // Ctrl+V of a screenshot anywhere in the dialog (pasting text still goes into the text box)
+  $('#paste-dialog').addEventListener('paste', (ev) => {
+    const pictures = Array.from(ev.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+    if (pictures.length) {
+      ev.preventDefault();
+      takeFiles(pictures);
+    }
+  });
+  // a file dropped anywhere on the dialog (so the browser never opens the picture itself)
+  const dialog = $('#paste-dialog');
+  const drop = $('#paste-drop');
+  ['dragenter', 'dragover'].forEach((type) => dialog.addEventListener(type, (ev) => {
+    ev.preventDefault();
+    drop.classList.add('dragging');
+  }));
+  dialog.addEventListener('dragleave', (ev) => {
+    if (!dialog.contains(ev.relatedTarget)) drop.classList.remove('dragging');
+  });
+  dialog.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    drop.classList.remove('dragging');
+    takeFiles(ev.dataTransfer.files);
+  });
+
   $('#paste-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const form = ev.target;
     const button = $('#paste-submit');
+    if (paste.images.length) {
+      toast('Click "' + $('#paste-read').textContent + '" first, or remove the pictures you don\'t need.', 'error');
+      return;
+    }
+    if (paste.found) {
+      await submitFound(form, button);
+      return;
+    }
     setBusy(button, true, 'Sorting…');
     try {
       const r = await api('/notices', 'POST', {
@@ -696,6 +1096,34 @@ function wireEvents() {
       setBusy(button, false);
     }
   });
+}
+
+/** Adds the ticked notices from a picture and tells the student what happened in one message. */
+async function submitFound(form, button) {
+  setBusy(button, true, 'Sorting…');
+  try {
+    const done = await addFoundNotices();
+    if (done.added + done.merged > 0) {
+      $('#paste-dialog').close();
+      if (state.view !== 'inbox') showView('inbox');
+      if (done.aiMessage) showBanner(done.aiMessage, 'warn');
+      let text = 'Added ' + done.added + (done.added === 1 ? ' notice' : ' notices');
+      if (done.merged) text += ', merged ' + done.merged + ' into notices you already had';
+      if (done.reminders) text += ', ' + done.reminders + (done.reminders === 1 ? ' reminder' : ' reminders') + ' set';
+      if (done.failed) text += '. ' + done.failed + ' could not be added: ' + done.error;
+      toast(text + '.', done.failed ? 'error' : 'ok');
+      await loadNotices();
+      loadStatus();
+      openNotice(done.lastId);
+    } else {
+      toast(done.error, 'error');
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    setBusy(button, false);
+    if (paste.found) updateAddButton();
+  }
 }
 
 async function init() {

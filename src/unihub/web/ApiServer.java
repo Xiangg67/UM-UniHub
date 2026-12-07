@@ -3,8 +3,10 @@ package unihub.web;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -13,9 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.util.concurrent.Executor;
+import unihub.ai.ExtractedNotice;
 import unihub.exception.InvalidInputException;
 import unihub.exception.RecordNotFoundException;
 import unihub.exception.SourceUnavailableException;
+import unihub.model.ManualNotice;
 import unihub.model.Notice;
 import unihub.model.Reminder;
 import unihub.model.StudentProfile;
@@ -123,7 +127,7 @@ public class ApiServer implements HttpHandler {
         String id = parts.length > 1 ? decode(parts[1]) : "";
         String action = parts.length > 2 ? parts[2] : "";
         String query = ex.getRequestURI().getRawQuery();
-        String body = method.equals("GET") ? "" : new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String body = method.equals("GET") ? "" : readBody(ex);
         LocalDateTime now = LocalDateTime.now();
 
         String json;
@@ -183,8 +187,13 @@ public class ApiServer implements HttpHandler {
         }
         if (id.isEmpty() && method.equals("POST")) {
             ActionResult result = service.addManualNotice(JsonUtil.getString(body, "text"),
-                    JsonUtil.getString(body, "channel"), JsonUtil.getString(body, "from"));
+                    JsonUtil.getString(body, "channel"), JsonUtil.getString(body, "from"),
+                    DateUtil.parseAiDate(JsonUtil.getString(body, "posted")),
+                    JsonUtil.getString(body, "eventDate"), JsonUtil.getString(body, "eventTime"));
             return resultJson(result, now);
+        }
+        if (id.equals("read-image") && action.isEmpty() && method.equals("POST")) {
+            return extractedJson(service.readNoticeImage(JsonUtil.getString(body, "image")));
         }
         if (!id.isEmpty() && action.isEmpty() && method.equals("GET")) {
             Notice notice = service.openNotice(id);
@@ -194,6 +203,14 @@ public class ApiServer implements HttpHandler {
         if (!id.isEmpty() && action.isEmpty() && method.equals("DELETE")) {
             int removed = service.deleteNotice(id);
             return new JsonBuilder().add("ok", true).add("removedReminders", removed).build();
+        }
+        if (!id.isEmpty() && action.equals("edit") && method.equals("POST")) {
+            ActionResult result = service.editNotice(id, JsonUtil.getString(body, "title"), JsonUtil.getString(body, "text"),
+                    JsonUtil.getString(body, "channel"), JsonUtil.getString(body, "from"),
+                    JsonUtil.getString(body, "category"), JsonUtil.getString(body, "priority"),
+                    TextUtil.safe(JsonUtil.getString(body, "eventDate")), JsonUtil.getString(body, "eventTime"),
+                    JsonUtil.getString(body, "venue"), JsonUtil.getString(body, "summary"));
+            return resultJson(result, now);
         }
         if (!id.isEmpty() && action.equals("unread") && method.equals("POST")) {
             service.markUnread(id);
@@ -311,9 +328,12 @@ public class ApiServer implements HttpHandler {
                 .add("venue", n.getVenue())
                 .add("summary", n.getSummary())
                 .add("analysedBy", n.getAnalysedBy())
+                .add("editable", n.isEditable())
                 .add("preview", TextUtil.shorten(n.getBody(), 140));
         if (full) {
-            b.add("body", n.getBody()).add("sender", n.getSender()).add("link", n.getLink());
+            b.add("body", n.getBody()).add("sender", n.getSender()).add("link", n.getLink())
+                    .add("aiPriority", n.getAiPriority())
+                    .add("pastedFrom", n instanceof ManualNotice ? ((ManualNotice) n).getPastedFrom() : "");
         }
         return b.build();
     }
@@ -349,6 +369,28 @@ public class ApiServer implements HttpHandler {
                 .addRaw("notice", r.getNotice() == null ? "null" : noticeJson(r.getNotice(), now, false))
                 .addRaw("reminder", r.getReminder() == null ? "null" : reminderJson(r.getReminder(), now))
                 .build();
+    }
+
+    /**
+     * {notices:[{sender, channel, posted, text, eventDate, eventTime, timeStated}], count}: what the AI read in
+     * a picture, for the student to check. eventTime is "" when the notice does not write a time.
+     */
+    private static String extractedJson(ExtractedNotice[] found) {
+        String[] items = new String[found.length];
+        for (int i = 0; i < found.length; i++) {
+            LocalDateTime when = found[i].getEventTime();
+            items[i] = new JsonBuilder()
+                    .add("sender", found[i].getSender())
+                    .add("channel", found[i].getChannel())
+                    .add("posted", found[i].getPosted() == null ? "" : DateUtil.format(found[i].getPosted()))
+                    .add("text", found[i].getText())
+                    .add("eventDate", when == null ? "" : when.toLocalDate().toString())
+                    .add("eventTime", when == null || !found[i].isTimeStated() ? "" : when.toLocalTime().toString())
+                    .add("timeStated", found[i].isTimeStated())
+                    .build();
+        }
+        return new JsonBuilder().addRaw("notices", JsonBuilder.array(items, items.length))
+                .add("count", found.length).build();
     }
 
     private static String error(String message) {
@@ -414,6 +456,29 @@ public class ApiServer implements HttpHandler {
             return false;
         }
         return ex.getRequestMethod().equals("GET") || "1".equals(ex.getRequestHeaders().getFirst("X-UniHub"));
+    }
+
+    /** Largest request body accepted: a picture plus a little JSON around it. */
+    private static final int MAX_BODY_BYTES = UniHubService.MAX_IMAGE_CHARS + 65536;
+
+    /**
+     * Reads the request body as UTF-8 text, stopping with an error once it
+     * passes MAX_BODY_BYTES, so a huge upload cannot fill the memory.
+     */
+    private static String readBody(HttpExchange ex) throws IOException, InvalidInputException {
+        try (InputStream in = ex.getRequestBody()) {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int read = in.read(chunk);
+            while (read != -1) {
+                if (buffer.size() + read > MAX_BODY_BYTES) {
+                    throw new InvalidInputException("That upload is too big. Use a screenshot or a smaller photo (up to about 6 MB).");
+                }
+                buffer.write(chunk, 0, read);
+                read = in.read(chunk);
+            }
+            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private static void requirePost(String method) throws InvalidInputException {

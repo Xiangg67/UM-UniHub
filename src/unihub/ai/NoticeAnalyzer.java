@@ -50,6 +50,7 @@ public class NoticeAnalyzer {
             String reply = ai.ask(buildPrompt(notice, now));
             AnalysisResult result = parseReply(reply);
             if (result != null) {
+                checkDate(result, notice, now);
                 result.setAnalysedBy(AnalysisResult.BY_AI);
                 result.setMessage("Sorted by AI.");
                 return result;
@@ -77,16 +78,17 @@ public class NoticeAnalyzer {
         sb.append("TASK: SORT NOTICE ").append(notice.getSourceRef()).append('\n');
         sb.append("You help a Universiti Malaya (UM) student organise notices that arrive through Spectrum, WhatsApp and Telegram.\n");
         sb.append("Today is ").append(DateUtil.longText(now)).append(" (Malaysia time).\n");
-        sb.append("Read the notice below and reply with exactly these six lines and nothing else:\n");
+        sb.append("Read the notice below and reply with exactly these seven lines and nothing else:\n");
         sb.append("TITLE: a short title of at most 8 words\n");
         sb.append("CATEGORY: one of ").append(categories).append('\n');
         sb.append("PRIORITY: HIGH, MEDIUM or LOW (HIGH = the student must act within 3 days, or it is compulsory)\n");
-        sb.append("DATE: the main date and time the student must act or attend, as yyyy-MM-dd HH:mm, or NONE\n");
+        sb.append("DATE: the main date the student must act or attend, as yyyy-MM-dd, or NONE\n");
+        sb.append("TIME: the start time written in the notice for that date, as HH:mm (24-hour), or NONE\n");
         sb.append("VENUE: the place or online platform, or NONE\n");
         sb.append("SUMMARY: one sentence telling the student what to do\n");
         sb.append("Categories: EXAM = tests and quizzes; ASSIGNMENT = coursework deadlines; CLASS = class cancelled, replaced or moved; ");
         sb.append("EVENT = talks and activities; ADMIN = registration, hostel and university procedures; FINANCE = fees and scholarships.\n");
-        sb.append("If a deadline has no time, use 23:59. If an event has no time, use 09:00.\n");
+        appendDateRules(sb, posted(notice, now));
         sb.append("The notice may be in English or Malay. Write your reply in English.\n\n");
         sb.append("Channel: ").append(notice.getSourceLabel()).append('\n');
         sb.append("Posted: ").append(DateUtil.longText(notice.getReceivedAt()))
@@ -112,6 +114,7 @@ public class NoticeAnalyzer {
         String category = null;
         String priority = null;
         String date = null;
+        String time = null;
         String venue = null;
         String summary = null;
 
@@ -127,6 +130,8 @@ public class NoticeAnalyzer {
                 priority = valueAfterColon(line);
             } else if (upper.startsWith("DATE:")) {
                 date = valueAfterColon(line);
+            } else if (upper.startsWith("TIME:")) {
+                time = valueAfterColon(line);
             } else if (upper.startsWith("VENUE:")) {
                 venue = valueAfterColon(line);
             } else if (upper.startsWith("SUMMARY:")) {
@@ -141,7 +146,7 @@ public class NoticeAnalyzer {
         result.setTitle(title == null ? "" : TextUtil.shorten(title, 80));
         result.setCategory(normaliseCategory(category));
         result.setPriority(normalisePriority(priority));
-        result.setEventTime(DateUtil.parseAiDate(date));
+        result.setEventTime(combine(date, time));
         result.setVenue(isNone(venue) ? "" : TextUtil.shorten(venue, 80));
         result.setSummary(summary == null ? "" : TextUtil.shorten(summary, 300));
         return result;
@@ -169,9 +174,9 @@ public class NoticeAnalyzer {
             }
         }
 
-        boolean deadline = bestCategory.equals("ASSIGNMENT") || countWord(words, "deadline") > 0 || countWord(words, "due") > 0;
+        boolean deadline = isDeadline(text, bestCategory);
         // "tomorrow" in a message means the day after it was posted, not the day after today
-        LocalDateTime posted = notice.getReceivedAt().isAfter(now) ? now : notice.getReceivedAt();
+        LocalDateTime posted = posted(notice, now);
         LocalDateTime eventTime = DateUtil.findDateTime(text, posted, deadline ? 23 : 9, deadline ? 59 : 0);
 
         boolean urgent = false;
@@ -191,6 +196,265 @@ public class NoticeAnalyzer {
         result.setSummary(TextUtil.firstSentence(notice.getBody(), 160));
         result.setAnalysedBy(AnalysisResult.BY_RULES);
         return result;
+    }
+
+    // ===================== dates =====================
+
+    /** Days of calendar written into each prompt, starting a week before the date it is based on. */
+    private static final int CALENDAR_DAYS = 35;
+
+    /**
+     * Writes the date rules and a calendar into a prompt. Models are poor at
+     * working out weekdays, so they look the day up in the calendar instead.
+     */
+    private static void appendDateRules(StringBuilder sb, LocalDateTime base) {
+        sb.append("Date rules:\n");
+        sb.append("- Dates written with numbers are day/month, as in Malaysia: 10/12 means 10 December, not 12 October.\n");
+        sb.append("- A weekday such as \"Tuesday\" or \"this Tuesday\" means the first Tuesday on or after the day the notice was posted. ");
+        sb.append("Look the date up in the calendar below; do not work it out yourself.\n");
+        sb.append("- For a time range such as 7pm - 9pm, give the start time (19:00).\n");
+        sb.append("- Only give a time that is written in the notice. If no time is written, write NONE. Never guess a time.\n");
+        sb.append("Calendar:\n").append(DateUtil.calendarLines(base.toLocalDate().minusDays(7), CALENDAR_DAYS));
+    }
+
+    /** When a notice was posted, or now if that is in the future. "Tomorrow" in the notice is relative to this. */
+    private static LocalDateTime posted(Notice notice, LocalDateTime now) {
+        return notice.getReceivedAt().isAfter(now) ? now : notice.getReceivedAt();
+    }
+
+    /**
+     * Joins the DATE and TIME lines of a reply. An older reply that puts the
+     * time on the DATE line ("2026-12-03 14:00") is read too.
+     */
+    private static LocalDateTime combine(String date, String time) {
+        LocalDateTime when = DateUtil.parseAiDate(date);
+        int[] clock = DateUtil.parseClock(time);
+        if (when != null && clock != null && date.trim().length() < 16) {
+            when = when.toLocalDate().atTime(clock[0], clock[1]);
+        }
+        return when;
+    }
+
+    /** True when the notice is about a deadline, so a missing time means 23:59 rather than 09:00. */
+    public static boolean isDeadline(String text, String category) {
+        String[] words = TextUtil.words(text);
+        return "ASSIGNMENT".equals(category) || countWord(words, "deadline") > 0 || countWord(words, "due") > 0;
+    }
+
+    /**
+     * Checks the AI's date against the notice text with Java's own date rules
+     * (DateUtil.checkAiDate): wrong weekdays, day/month mix-ups, the end of a
+     * time range and invented times are corrected.
+     */
+    private static void checkDate(AnalysisResult result, Notice notice, LocalDateTime now) {
+        String text = notice.getTitle() + " " + notice.getBody();
+        boolean deadline = isDeadline(text, result.getCategory());
+        result.setEventTime(DateUtil.checkAiDate(result.getEventTime(), text, posted(notice, now),
+                deadline ? 23 : 9, deadline ? 59 : 0));
+    }
+
+    // ===================== reading a picture =====================
+
+    /** Most notices taken from one picture. */
+    public static final int MAX_NOTICES_PER_IMAGE = 20;
+
+    /** Longest notice text kept, the same limit addManualNotice accepts. */
+    public static final int MAX_NOTICE_CHARS = 6000;
+
+    /** Line the AI puts between two notices it found in a picture. */
+    public static final String BLOCK_SEPARATOR = "===";
+
+    /**
+     * Asks the AI to read a screenshot or photo and copy out every notice in
+     * it. Nothing is saved: the student checks the result first.
+     * There is no keyword fallback here, because Java cannot read text in a
+     * picture by itself, so AIServiceException reaches the caller.
+     *
+     * @param imageDataUrl the picture as "data:image/jpeg;base64,..."
+     * @return the notices found, possibly none
+     * @throws AIServiceException when the AI is not set up, offline or returns an error
+     */
+    public ExtractedNotice[] readImage(String imageDataUrl, LocalDateTime now) throws AIServiceException {
+        String reply = ai.ask(buildReadImagePrompt(now), imageDataUrl);
+        return checkDates(parseExtracted(reply), now);
+    }
+
+    /**
+     * Checks the date of every notice read from a picture with Java's date
+     * rules (as for sorted notices), and notes whether its text writes a time.
+     */
+    public static ExtractedNotice[] checkDates(ExtractedNotice[] found, LocalDateTime now) {
+        ExtractedNotice[] checked = new ExtractedNotice[found.length];
+        for (int i = 0; i < found.length; i++) {
+            ExtractedNotice n = found[i];
+            LocalDateTime base = n.getPosted() == null || n.getPosted().isAfter(now) ? now : n.getPosted();
+            boolean deadline = isDeadline(n.getText(), "");
+            LocalDateTime when = DateUtil.checkAiDate(n.getEventTime(), n.getText(), base,
+                    deadline ? 23 : 9, deadline ? 59 : 0);
+            checked[i] = new ExtractedNotice(n.getSender(), n.getChannel(), n.getPosted(), n.getText(),
+                    when, when != null && DateUtil.hasWrittenTime(n.getText()));
+        }
+        return checked;
+    }
+
+    /** Builds the prompt that asks the AI to copy the notices out of a picture. */
+    public String buildReadImagePrompt(LocalDateTime now) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("TASK: READ NOTICE IMAGE\n");
+        sb.append("You help a Universiti Malaya (UM) student collect university notices.\n");
+        sb.append("Today is ").append(DateUtil.longText(now)).append(" (Malaysia time).\n");
+        sb.append("The picture is a screenshot or photo, for example of a WhatsApp or Telegram chat, a Spectrum page, an email or a poster.\n");
+        sb.append("Find every separate notice in it: an announcement, instruction, deadline, class change, exam, event or similar ");
+        sb.append("that the student may need to act on. Treat each chat message or forwarded announcement as its own notice, ");
+        sb.append("but join a message the same sender split over several bubbles. Skip greetings, replies such as \"ok\" or \"thanks\", ");
+        sb.append("stickers, emoji-only messages, and the app's own buttons and menus.\n");
+        sb.append("For a poster or flyer, copy all of its text (title, date, time, venue, fees, contacts and details), not only the headline.\n");
+        sb.append("Include everything that could be a notice: if you are not sure, include it, because the student can remove it later. ");
+        sb.append("A screenshot often holds several notices, so look at the whole picture from top to bottom and do not stop after the first ones.\n");
+        sb.append("For each notice, write these six lines in this order, starting every notice with its SENDER line, ");
+        sb.append("and put a line with only ").append(BLOCK_SEPARATOR).append(" between two notices:\n");
+        sb.append("SENDER: the name shown for the person or channel that posted it, or NONE\n");
+        sb.append("CHANNEL: where the picture comes from: WhatsApp, Telegram, Email, Spectrum or Other\n");
+        sb.append("POSTED: when it was posted, as yyyy-MM-dd HH:mm, only if the picture shows the date ");
+        sb.append("(a date header such as \"Today\", \"Yesterday\" or \"5 December\" counts), otherwise NONE\n");
+        sb.append("DATE: the date of the event or deadline in the notice, as yyyy-MM-dd from the calendar, or NONE\n");
+        sb.append("TIME: the start time written in the notice for that date, as HH:mm (24-hour), or NONE\n");
+        sb.append("TEXT: the full text of the notice, copied exactly as written. It may continue over several lines. ");
+        sb.append("Keep its language, dates and times; do not translate, summarise or add anything.\n");
+        sb.append("Write each notice only once. If the picture has no notice at all, reply with only the word NONE.\n");
+        appendDateRules(sb, now);
+        return sb.toString();
+    }
+
+    /**
+     * Reads the AI's reply to buildReadImagePrompt: one block per notice with
+     * SENDER, CHANNEL, POSTED, DATE, TIME and TEXT lines. Everything after "TEXT:" up to
+     * the end of the block is the notice text, so it may span several lines.
+     * A block ends at a "===" line or where the next block's SENDER line
+     * starts (some models leave out the "==="). Blocks without text and exact
+     * repeats are skipped. Returns an empty array for NONE or a reply in
+     * another format. Uses an array with a counter, no collections.
+     */
+    public static ExtractedNotice[] parseExtracted(String reply) {
+        ExtractedNotice[] found = new ExtractedNotice[4];
+        int count = 0;
+        if (TextUtil.isBlank(reply)) {
+            return new ExtractedNotice[0];
+        }
+        String sender = "";
+        String channel = "";
+        String posted = "";
+        String date = "";
+        String time = "";
+        StringBuilder text = null;   // null until the TEXT line of the current block
+
+        String[] lines = reply.split("\n");
+        for (int i = 0; i <= lines.length; i++) {
+            boolean separator = i < lines.length && lines[i].trim().equals(BLOCK_SEPARATOR);
+            boolean nextBlock = i < lines.length && text != null && hasLabel(lines[i], "SENDER:");
+            if (i == lines.length || separator || nextBlock) {
+                String body = text == null ? "" : cut(text.toString().trim(), MAX_NOTICE_CHARS);
+                if (!body.isEmpty() && count < MAX_NOTICES_PER_IMAGE && !containsText(found, count, body)) {
+                    if (count == found.length) {
+                        found = grow(found);
+                    }
+                    found[count] = new ExtractedNotice(noneToEmpty(sender, 80), noneToEmpty(channel, 30),
+                            DateUtil.parseAiDate(posted), body, combine(date, time), false);
+                    count++;
+                }
+                sender = "";
+                channel = "";
+                posted = "";
+                date = "";
+                time = "";
+                text = null;
+                if (!nextBlock) {
+                    continue;   // a "===" line or the end; a SENDER line is read below
+                }
+            }
+            String line = lines[i];
+            if (line.trim().startsWith("```")) {
+                continue;   // a code fence around the reply
+            }
+            if (text != null) {
+                text.append('\n').append(stripTrailing(line));   // keep the notice text as written
+            } else if (hasLabel(line, "SENDER:")) {
+                sender = valueAfterColon(cleanLine(line));
+            } else if (hasLabel(line, "CHANNEL:")) {
+                channel = valueAfterColon(cleanLine(line));
+            } else if (hasLabel(line, "POSTED:")) {
+                posted = valueAfterColon(cleanLine(line));
+            } else if (hasLabel(line, "DATE:")) {
+                date = valueAfterColon(cleanLine(line));
+            } else if (hasLabel(line, "TIME:")) {
+                time = valueAfterColon(cleanLine(line));
+            } else if (hasLabel(line, "TEXT:")) {
+                text = new StringBuilder(textAfterLabel(line));
+            }
+        }
+
+        ExtractedNotice[] result = new ExtractedNotice[count];
+        for (int i = 0; i < count; i++) {
+            result[i] = found[i];
+        }
+        return result;
+    }
+
+    /** True when the line starts with the label, ignoring case and markdown such as "**SENDER:**". */
+    private static boolean hasLabel(String line, String label) {
+        return cleanLine(line).toUpperCase().startsWith(label);
+    }
+
+    /** True when one of the first count notices already has this text (the AI repeated a notice). */
+    private static boolean containsText(ExtractedNotice[] found, int count, String text) {
+        for (int i = 0; i < count; i++) {
+            if (found[i].getText().equalsIgnoreCase(text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** "" for NONE or an empty value, otherwise the value cut to max characters. */
+    private static String noneToEmpty(String value, int max) {
+        return isNone(value) ? "" : TextUtil.shorten(value, max);
+    }
+
+    /** Business rule 7: a full array is copied into one twice the size. */
+    private static ExtractedNotice[] grow(ExtractedNotice[] old) {
+        ExtractedNotice[] bigger = new ExtractedNotice[old.length * 2];
+        for (int i = 0; i < old.length; i++) {
+            bigger[i] = old[i];
+        }
+        return bigger;
+    }
+
+    /**
+     * The text after "TEXT:" exactly as written, without the markdown left
+     * over from "**TEXT:**", so "*" or "_" inside the notice itself are kept.
+     */
+    private static String textAfterLabel(String line) {
+        String value = valueAfterColon(line);
+        int start = 0;
+        while (start < value.length() && (value.charAt(start) == '*' || value.charAt(start) == '_'
+                || value.charAt(start) == ' ')) {
+            start++;
+        }
+        return stripTrailing(value.substring(start));
+    }
+
+    /** Cuts text to at most max characters but, unlike TextUtil.shorten, keeps its line breaks. */
+    private static String cut(String text, int max) {
+        return text.length() <= max ? text : text.substring(0, max).trim();
+    }
+
+    /** Removes spaces and the "\r" of Windows line breaks from the end of a line. */
+    private static String stripTrailing(String line) {
+        int end = line.length();
+        while (end > 0 && Character.isWhitespace(line.charAt(end - 1))) {
+            end--;
+        }
+        return line.substring(0, end);
     }
 
     /** Builds the prompt for the AI daily digest. */

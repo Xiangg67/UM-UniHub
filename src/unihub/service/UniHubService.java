@@ -3,9 +3,13 @@ package unihub.service;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import unihub.ai.AIHelper;
 import unihub.ai.AnalysisResult;
+import unihub.ai.ExtractedNotice;
 import unihub.ai.NoticeAnalyzer;
 import unihub.exception.AIServiceException;
 import unihub.exception.InvalidInputException;
@@ -70,7 +74,8 @@ public class UniHubService {
         config = new AppConfig(configFile);
         config.load();
         files = new FileManager(baseDir);
-        ai = new AIHelper(config.get("ai_api_url"), config.get("ai_api_key"), config.get("ai_model"), files);
+        ai = new AIHelper(config.get("ai_api_url"), config.get("ai_api_key"), config.get("ai_model"),
+                config.get("ai_vision_model"), files);
         analyzer = new NoticeAnalyzer(ai);
         spectrum = new SpectrumSource(config);
         windows = new WindowsNotificationSource(config, profile, new File(files.getDataDir(), "tmp"));
@@ -161,11 +166,114 @@ public class UniHubService {
     }
 
     /**
+     * Lets the student correct a notice they added (for example a date the AI
+     * misread). Only notices whose isEditable() is true can be changed:
+     * notices from Spectrum, WhatsApp and Telegram stay as they arrived.
+     * Every field is checked before anything changes. If the date, title or
+     * venue changes, the notice's automatic reminder is moved to match.
+     *
+     * @param id        the notice ID, e.g. N0005
+     * @param title     short title (required)
+     * @param text      the full notice text (required)
+     * @param channel   where the student saw it (WhatsApp, Telegram, Email, Spectrum, Other)
+     * @param from      who sent it ("" means "Me")
+     * @param category  one of Notice.CATEGORIES
+     * @param priority  HIGH, MEDIUM or LOW (the student's own opinion replaces the AI's)
+     * @param eventDate yyyy-MM-dd, or "" for no date
+     * @param eventTime HH:mm, or "" for none (09:00, or 23:59 for a deadline)
+     * @param venue     place, or ""
+     * @param summary   one-sentence summary, or ""
+     * @return the edited notice and its new reminder (if any)
+     */
+    public synchronized ActionResult editNotice(String id, String title, String text, String channel, String from,
+                                                String category, String priority, String eventDate, String eventTime,
+                                                String venue, String summary)
+            throws InvalidInputException, RecordNotFoundException {
+        Notice notice = notices.findById(id);
+        if (!notice.isEditable()) {
+            throw new InvalidInputException("Only notices you added yourself can be edited. "
+                    + "Notices from Spectrum, WhatsApp and Telegram stay exactly as they arrived.");
+        }
+        if (TextUtil.isBlank(title)) {
+            throw new InvalidInputException("Give the notice a title.");
+        }
+        if (TextUtil.isBlank(text)) {
+            throw new InvalidInputException("The notice text is empty. Type the message, or delete the notice instead.");
+        }
+        if (text.length() > 6000) {
+            throw new InvalidInputException("That notice is too long (" + text.length() + " characters, the limit is 6000).");
+        }
+        String channelName = matchChannel(channel);
+        String categoryName = TextUtil.safe(category).trim().toUpperCase();
+        if (!Notice.isValidCategory(categoryName)) {
+            throw new InvalidInputException("\"" + category + "\" is not a category. Choose EXAM, ASSIGNMENT, CLASS, EVENT, ADMIN, FINANCE or OTHER.");
+        }
+        String priorityName = TextUtil.safe(priority).trim().toUpperCase();
+        if (!priorityName.equals(Notice.HIGH) && !priorityName.equals(Notice.MEDIUM) && !priorityName.equals(Notice.LOW)) {
+            throw new InvalidInputException("\"" + priority + "\" is not a priority. Choose HIGH, MEDIUM or LOW.");
+        }
+        LocalDate chosenDate = parseChosenDate(eventDate);
+        LocalTime chosenTime = parseChosenTime(eventTime);
+
+        // everything is valid: change the notice
+        LocalDateTime oldTime = notice.getEventTime();
+        notice.setTitle(TextUtil.shorten(title, 120));
+        notice.setBody(text);
+        notice.setSender(TextUtil.isBlank(from) ? "Me" : TextUtil.shorten(from, 80));
+        if (notice instanceof ManualNotice) {
+            ((ManualNotice) notice).setPastedFrom(channelName);
+        }
+        notice.setCategory(categoryName);
+        notice.setAiPriority(priorityName);
+        notice.setVenue(TextUtil.shorten(TextUtil.safe(venue), 80));
+        notice.setSummary(TextUtil.shorten(TextUtil.safe(summary), 300));
+        notice.setEventTime(chosenWhen(chosenDate, chosenTime, notice));
+        notice.setAnalysedBy(AnalysisResult.BY_STUDENT);
+
+        // move the automatic reminder: remove the one at the old time, create one for the new time (rule 4)
+        LocalDateTime now = LocalDateTime.now();
+        reminders.removePendingAt(notice.getId(), oldTime);
+        ActionResult result = new ActionResult();
+        result.setNotice(notice);
+        result.setReminder(reminders.createFromNotice(notice, now));
+        result.setMessage("Saved your changes to " + notice.getId() + ".");
+        saveData();
+        return result;
+    }
+
+    /**
      * Adds a notice the student pasted in. The AI sorts it (or the keyword
      * rules when the AI is unavailable), then it is merged or stored and a
      * reminder is created if it has a future date.
      */
     public ActionResult addManualNotice(String text, String channel, String from) throws InvalidInputException {
+        return addManualNotice(text, channel, from, null);
+    }
+
+    /**
+     * Adds a pasted notice that says when it was posted, for example a
+     * message read from a screenshot. Words such as "tomorrow" are then read
+     * relative to that time instead of now. A missing or future time means now.
+     *
+     * @param posted when it was posted, or null when unknown
+     */
+    public ActionResult addManualNotice(String text, String channel, String from, LocalDateTime posted)
+            throws InvalidInputException {
+        return addManualNotice(text, channel, from, posted, null, null);
+    }
+
+    /**
+     * Adds a pasted notice whose date the student has already checked, for
+     * example on a card read from a screenshot. The AI still sorts it (title,
+     * category, priority, summary), but the student's date and time are kept.
+     *
+     * @param eventDate the date as yyyy-MM-dd, "" for "this notice has no date",
+     *                  or null to let the AI find the date
+     * @param eventTime the start time as HH:mm, or empty when none is written
+     *                  (then 09:00 is used, or 23:59 for a deadline)
+     */
+    public ActionResult addManualNotice(String text, String channel, String from, LocalDateTime posted,
+                                        String eventDate, String eventTime) throws InvalidInputException {
         if (TextUtil.isBlank(text)) {
             throw new InvalidInputException("The notice text is empty. Paste the message first.");
         }
@@ -173,16 +281,99 @@ public class UniHubService {
             throw new InvalidInputException("That notice is too long (" + text.length() + " characters, the limit is 6000).");
         }
         String channelName = matchChannel(channel);
+        LocalDate chosenDate = parseChosenDate(eventDate);    // checked before the slow AI call
+        LocalTime chosenTime = parseChosenTime(eventTime);
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime receivedAt = posted == null || posted.isAfter(now) ? now : posted;
         ManualNotice notice = new ManualNotice("MANUAL-" + System.currentTimeMillis(), "",
-                TextUtil.isBlank(from) ? "Me" : from.trim(), text, now, channelName);
+                TextUtil.isBlank(from) ? "Me" : from.trim(), text, receivedAt, channelName);
 
         AnalysisResult analysis = analyzer.analyse(notice, now);   // slow AI call: outside the lock
         analysis.applyTo(notice);
+        if (eventDate != null) {
+            notice.setEventTime(chosenWhen(chosenDate, chosenTime, notice));   // the student's date wins
+        }
         ActionResult result = storeNew(notice, now);
         result.setUsedAI(analysis.usedAI());
         result.setMessage(analysis.getMessage());
         return result;
+    }
+
+    /** Reads the date the student chose (yyyy-MM-dd); null when it is empty. */
+    private static LocalDate parseChosenDate(String eventDate) throws InvalidInputException {
+        if (TextUtil.isBlank(eventDate)) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(eventDate.trim());
+        } catch (DateTimeParseException e) {
+            throw new InvalidInputException("\"" + eventDate.trim() + "\" is not a valid date. Pick the date again.");
+        }
+    }
+
+    /** Reads the start time the student chose (HH:mm); null when it is empty. */
+    private static LocalTime parseChosenTime(String eventTime) throws InvalidInputException {
+        if (TextUtil.isBlank(eventTime)) {
+            return null;
+        }
+        try {
+            return LocalTime.parse(eventTime.trim());
+        } catch (DateTimeParseException e) {
+            throw new InvalidInputException("\"" + eventTime.trim() + "\" is not a valid time. Pick the time again.");
+        }
+    }
+
+    /** The student's date and time; without a time 09:00 is used, or 23:59 for a deadline. Null when there is no date. */
+    private static LocalDateTime chosenWhen(LocalDate date, LocalTime time, Notice notice) {
+        if (date == null) {
+            return null;
+        }
+        if (time != null) {
+            return date.atTime(time);
+        }
+        boolean deadline = NoticeAnalyzer.isDeadline(notice.getTitle() + " " + notice.getBody(), notice.getCategory());
+        return deadline ? date.atTime(23, 59) : date.atTime(9, 0);
+    }
+
+    /** Picture types the AI can read. */
+    private static final String[] IMAGE_TYPES = {"data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,"};
+
+    /** Largest picture accepted, as base64 text (about 6 MB of image). The GUI shrinks pictures well below this. */
+    public static final int MAX_IMAGE_CHARS = 8000000;
+
+    /**
+     * Reads a screenshot or photo with the AI and returns the notices in it,
+     * copied out word for word. Nothing is saved: the student checks them and
+     * then adds the ones they want with addManualNotice.
+     *
+     * @param imageDataUrl the picture as "data:image/png;base64,..." (PNG, JPEG or WebP)
+     * @throws InvalidInputException when the picture is missing, too big or not
+     *         an image, or when the AI cannot read it (no key, offline, model without image support)
+     */
+    public ExtractedNotice[] readNoticeImage(String imageDataUrl) throws InvalidInputException {
+        checkImage(imageDataUrl);
+        try {
+            return analyzer.readImage(imageDataUrl, LocalDateTime.now());   // slow AI call: outside the lock
+        } catch (AIServiceException e) {
+            throw new InvalidInputException("Reading a picture needs the AI. " + e.getMessage()
+                    + " You can still type or paste the text of the notice.");
+        }
+    }
+
+    /** Checks that the upload is a PNG, JPEG or WebP picture of an acceptable size. */
+    public static void checkImage(String imageDataUrl) throws InvalidInputException {
+        if (TextUtil.isBlank(imageDataUrl)) {
+            throw new InvalidInputException("No picture was received. Choose a screenshot or photo first.");
+        }
+        if (imageDataUrl.length() > MAX_IMAGE_CHARS) {
+            throw new InvalidInputException("That picture is too big. Use a screenshot or a smaller photo (up to about 6 MB).");
+        }
+        for (int i = 0; i < IMAGE_TYPES.length; i++) {
+            if (imageDataUrl.startsWith(IMAGE_TYPES[i]) && imageDataUrl.length() > IMAGE_TYPES[i].length()) {
+                return;
+            }
+        }
+        throw new InvalidInputException("That file is not a picture UniHub can read. Use a PNG, JPG or WebP image.");
     }
 
     /** Checks the channel a pasted notice came from; empty means "Other". */

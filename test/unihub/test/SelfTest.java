@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 import unihub.ai.AIHelper;
 import unihub.ai.AnalysisResult;
+import unihub.ai.ExtractedNotice;
 import unihub.ai.NoticeAnalyzer;
 import unihub.exception.AIServiceException;
 import unihub.exception.DataFileException;
@@ -21,6 +22,7 @@ import unihub.model.StudentProfile;
 import unihub.service.NoticeManager;
 import unihub.service.ReminderManager;
 import unihub.service.ReportGenerator;
+import unihub.service.UniHubService;
 import unihub.source.DemoSource;
 import unihub.source.SpectrumSource;
 import unihub.source.WindowsNotificationSource;
@@ -52,6 +54,9 @@ public class SelfTest {
         testDuplicateMerge();
         testPriorityPolymorphism();
         testAiReplyParsing();
+        testImageReading();
+        testDateChecks();
+        testEditingNotices();
         testRulesFallback();
         testDateFinder();
         testReminders();
@@ -236,6 +241,233 @@ public class SelfTest {
         check("unknown values made safe (OTHER, MEDIUM, no date, no venue)", odd != null && odd.getCategory().equals("OTHER")
                 && odd.getPriority().equals("MEDIUM") && odd.getEventTime() == null && odd.getVenue().isEmpty());
         check("a reply without the six lines is rejected", NoticeAnalyzer.parseReply("Sorry, I cannot help with that.") == null);
+    }
+
+    private static void testImageReading() {
+        section("Reading notices from a screenshot");
+        String picture = "data:image/jpeg;base64,/9j/AAAA";
+        String withImage = AIHelper.buildRequestJson("m", "Read this", picture);
+        check("request JSON with a picture has a text part and an image_url part",
+                withImage.contains("{\"type\":\"text\",\"text\":\"Read this\"}")
+                && withImage.contains("{\"type\":\"image_url\",\"image_url\":{\"url\":\"" + picture + "\"}}"));
+        check("request JSON without a picture: plain content and temperature 0",
+                AIHelper.buildRequestJson("m", "hi").equals(
+                        "{\"model\":\"m\",\"temperature\":0,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"));
+        AIHelper twoModels = new AIHelper("https://x.invalid/v1/chat/completions", "k", "text-model", "vision-model", null);
+        AIHelper oneModel = new AIHelper("https://x.invalid/v1/chat/completions", "k", "text-model", "", null);
+        check("pictures use ai_vision_model, text uses ai_model, empty falls back to ai_model",
+                twoModels.modelFor(true).equals("vision-model") && twoModels.modelFor(false).equals("text-model")
+                && oneModel.modelFor(true).equals("text-model"));
+
+        ExtractedNotice[] one = NoticeAnalyzer.parseExtracted(
+                "SENDER: Class Rep\nPOSTED: 2026-11-30 21:15\nTEXT: Quiz 2 moved to Friday 4/12 at 10am, BK3.");
+        check("one notice read with sender, posted time and text", one.length == 1
+                && one[0].getSender().equals("Class Rep") && LocalDateTime.of(2026, 11, 30, 21, 15).equals(one[0].getPosted())
+                && one[0].getText().equals("Quiz 2 moved to Friday 4/12 at 10am, BK3."));
+
+        ExtractedNotice[] three = NoticeAnalyzer.parseExtracted("SENDER: Aina\nPOSTED: NONE\nTEXT: Lab report due Monday 11:59pm\n"
+                + "===\nSENDER: NONE\nPOSTED: yesterday-ish\nTEXT: Kelas esok dibatalkan.\n===\n"
+                + "**SENDER:** Dr. Lim\n**POSTED:** NONE\n**TEXT:** Talk on *AI* ethics\nVenue: DK2\n\nAll welcome.");
+        check("three notices split on ===", three.length == 3);
+        check("NONE sender and an unreadable posted time become empty", three.length == 3
+                && three[1].getSender().isEmpty() && three[1].getPosted() == null && three[0].getPosted() == null);
+        check("markdown labels tolerated, text kept as written over several lines", three.length == 3
+                && three[2].getSender().equals("Dr. Lim") && three[2].getText().equals("Talk on *AI* ethics\nVenue: DK2\n\nAll welcome."));
+        check("NONE reply gives no notices", NoticeAnalyzer.parseExtracted("NONE").length == 0);
+        check("a reply in another format gives no notices",
+                NoticeAnalyzer.parseExtracted("Sorry, I cannot see images.").length == 0);
+        check("a block without text is skipped",
+                NoticeAnalyzer.parseExtracted("SENDER: A\nTEXT:\n===\nSENDER: B\nTEXT: Real notice").length == 1);
+
+        // the shape a real model replied with: no "===", each notice just starts with SENDER, and one repeated
+        ExtractedNotice[] noSeparator = NoticeAnalyzer.parseExtracted(
+                "SENDER: Club Bot\nCHANNEL: telegram\nPOSTED: NONE\nTEXT: Futsal trials Saturday 9am.\n\n"
+                + "SENDER: NONE\nCHANNEL: NONE\nPOSTED: NONE\nTEXT: 10 am class moved to DK5.\n\n"
+                + "SENDER: Dean's Office\nPOSTED: NONE\nTEXT: Fee deadline 31/12/2026.\n\n"
+                + "SENDER: NONE\nPOSTED: NONE\nTEXT: 10 am class moved to DK5.\n");
+        check("notices split at each SENDER line even without ===", noSeparator.length == 3
+                && noSeparator[0].getText().equals("Futsal trials Saturday 9am.")
+                && noSeparator[2].getSender().equals("Dean's Office"));
+        check("a notice the AI repeated is kept once", noSeparator.length == 3
+                && noSeparator[1].getText().equals("10 am class moved to DK5."));
+        check("CHANNEL read, NONE becomes empty", noSeparator.length == 3
+                && noSeparator[0].getChannel().equals("telegram") && noSeparator[1].getChannel().isEmpty());
+
+        String[] bad = {"", "data:text/plain;base64,aGk=", "data:image/gif;base64,R0lG", "data:image/png;base64,"};
+        boolean allRejected = true;
+        for (int i = 0; i < bad.length; i++) {
+            try {
+                UniHubService.checkImage(bad[i]);
+                allRejected = false;
+            } catch (InvalidInputException e) {
+                // expected
+            }
+        }
+        check("empty, non-picture and GIF uploads rejected", allRejected);
+        try {
+            UniHubService.checkImage("data:image/png;base64," + "A".repeat(UniHubService.MAX_IMAGE_CHARS));
+            check("an oversized picture rejected", false);
+        } catch (InvalidInputException e) {
+            check("an oversized picture rejected", e.getMessage().contains("too big"));
+        }
+        try {
+            UniHubService.checkImage(picture);
+            check("a JPEG picture accepted", true);
+        } catch (InvalidInputException e) {
+            check("a JPEG picture accepted", false);
+        }
+
+        AIHelper noKey = new AIHelper("https://api.example.invalid/v1/chat/completions", "PASTE_YOUR_API_KEY_HERE",
+                "PASTE_MODEL_NAME_HERE", null);
+        try {
+            new NoticeAnalyzer(noKey).readImage(picture, NOW);
+            check("reading a picture without AI throws AIServiceException", false);
+        } catch (AIServiceException e) {
+            check("reading a picture without AI throws AIServiceException", e.getMessage().contains("config.txt"));
+        }
+    }
+
+    private static void testDateChecks() {
+        section("Java checks the AI's dates");
+        LocalDateTime monday = LocalDateTime.of(2026, 12, 7, 17, 48);   // Monday 7 Dec 2026, 5:48 pm
+        check("wrong weekday and end of range fixed: Wed 21:00 becomes Tue 8 Dec 19:00",
+                LocalDateTime.of(2026, 12, 8, 19, 0).equals(DateUtil.checkAiDate(LocalDateTime.of(2026, 12, 9, 21, 0),
+                        "Pool party this Tuesday, 7 PM to 9 PM at the swimming pool", monday, 9, 0)));
+        check("invented time (the moment it was pasted) replaced by the default when no time is written",
+                LocalDateTime.of(2026, 12, 8, 9, 0).equals(DateUtil.checkAiDate(LocalDateTime.of(2026, 12, 8, 17, 48),
+                        "WIX1002 class moved to DK5 on Tuesday", monday, 9, 0)));
+        check("10/12 read as 12 October corrected to 10 December",
+                LocalDateTime.of(2026, 12, 10, 20, 0).equals(DateUtil.checkAiDate(LocalDateTime.of(2026, 10, 12, 20, 0),
+                        "Dress-up contest on 10/12, 8pm at the main hall", monday, 9, 0)));
+        check("a correct AI date is kept",
+                LocalDateTime.of(2026, 12, 9, 15, 0).equals(DateUtil.checkAiDate(LocalDateTime.of(2026, 12, 9, 15, 0),
+                        "Quiz 3 moved to 9/12/2026 at 3pm", monday, 9, 0)));
+        check("a second time that is not a range end is kept (register 5pm, talk 8pm)",
+                LocalDateTime.of(2026, 12, 8, 20, 0).equals(DateUtil.checkAiDate(LocalDateTime.of(2026, 12, 8, 20, 0),
+                        "Register by 5pm. The talk starts 8pm on Tuesday.", monday, 9, 0)));
+        check("no AI date stays no date", DateUtil.checkAiDate(null, "Tuesday 7pm", monday, 9, 0) == null);
+
+        int[][] joined = DateUtil.findTimes("Open 7pm-9pm daily");
+        int[][] shared = DateUtil.findTimes("Talk 7-9pm");
+        int[][] morning = DateUtil.findTimes("Booth 11-1pm");
+        check("time ranges read: 7pm-9pm, 7-9pm (start is pm), 11-1pm (start is am)",
+                joined.length == 2 && joined[0][0] == 19 && joined[1][0] == 21 && joined[1][2] == 0
+                && shared.length == 2 && shared[0][0] == 19
+                && morning.length == 2 && morning[0][0] == 11 && morning[1][0] == 13);
+        check("weekday found only when exactly one is named", DateUtil.findWeekday("see you on Selasa") == 1
+                && DateUtil.findWeekday("Monday or Friday") == -1 && DateUtil.findWeekday("we sat the test") == -1);
+        check("calendar line has the weekday and the date",
+                DateUtil.calendarLines(LocalDate.of(2026, 12, 8), 1).equals("Tue 8 Dec 2026 = 2026-12-08\n"));
+
+        AnalysisResult split = NoticeAnalyzer.parseReply("TITLE: Pool party\nCATEGORY: EVENT\nPRIORITY: LOW\n"
+                + "DATE: 2026-12-08\nTIME: 19:00\nVENUE: Pool\nSUMMARY: Go.");
+        AnalysisResult noTime = NoticeAnalyzer.parseReply("TITLE: Class moved\nCATEGORY: CLASS\nPRIORITY: LOW\n"
+                + "DATE: 2026-12-08\nTIME: NONE\nVENUE: NONE\nSUMMARY: Go.");
+        check("separate DATE and TIME lines read; TIME NONE gives the date only",
+                split != null && LocalDateTime.of(2026, 12, 8, 19, 0).equals(split.getEventTime())
+                && noTime != null && noTime.getEventTime() != null && noTime.getEventTime().toLocalDate().equals(LocalDate.of(2026, 12, 8)));
+
+        ExtractedNotice[] read = NoticeAnalyzer.checkDates(NoticeAnalyzer.parseExtracted(
+                "SENDER: Sports Club\nCHANNEL: WhatsApp\nPOSTED: NONE\nDATE: 2026-12-09\nTIME: 21:00\n"
+                + "TEXT: Pool party this Tuesday\n7 PM - 9 PM\n===\n"
+                + "SENDER: NONE\nCHANNEL: NONE\nPOSTED: NONE\nDATE: 2026-12-08\nTIME: 17:48\nTEXT: Class moved to DK5 on Tuesday"),
+                monday);
+        check("dates read from a picture are checked too (Tue 8 Dec 19:00, time written)", read.length == 2
+                && LocalDateTime.of(2026, 12, 8, 19, 0).equals(read[0].getEventTime()) && read[0].isTimeStated());
+        check("a picture notice without a written time is marked so the student checks it", read.length == 2
+                && !read[1].isTimeStated() && LocalDateTime.of(2026, 12, 8, 9, 0).equals(read[1].getEventTime()));
+        String prompt = new NoticeAnalyzer(oneModelHelper()).buildPrompt(
+                new ManualNotice("m", "", "Me", "Talk on Tuesday", monday, ""), monday);
+        check("sort prompt has the calendar and the day/month rule",
+                prompt.contains("Tue 8 Dec 2026 = 2026-12-08") && prompt.contains("10/12 means 10 December")
+                && prompt.contains("TIME:"));
+    }
+
+    private static void testEditingNotices() throws Exception {
+        section("Editing a notice the student added");
+        check("polymorphism: only ManualNotice is editable",
+                new ManualNotice("m", "", "Me", "x", NOW, "WhatsApp").isEditable()
+                && !new ChatNotice("c", "", "Ali", "x", NOW, ChatNotice.TELEGRAM, "G").isEditable()
+                && !new SpectrumNotice("s", "T", "Dr", "x", NOW, "WIX1002", "").isEditable());
+
+        ReminderManager list = new ReminderManager();
+        list.add(new Reminder("R1", "N1", "Old time", NOW.plusDays(2), "", Reminder.PENDING));
+        list.add(new Reminder("R2", "N1", "Own reminder", NOW.plusDays(1), "", Reminder.PENDING));
+        check("removePendingAt removes only the reminder at that time",
+                list.removePendingAt("N1", NOW.plusDays(2)) == 1 && list.getCount() == 1 && list.get(0).getId().equals("R2"));
+
+        // a real UniHubService in a throwaway folder, with no AI key (keyword rules sort the notice)
+        File base = new File("build" + File.separator + "selftest-edit-" + System.currentTimeMillis());
+        File demoDir = new File(base, "data" + File.separator + "demo");
+        demoDir.mkdirs();
+        java.nio.file.Files.copy(new File("data" + File.separator + "demo" + File.separator + "demo_feed.txt").toPath(),
+                new File(demoDir, "demo_feed.txt").toPath());
+        try {
+            UniHubService service = new UniHubService(base);
+            service.load();
+            LocalDate in10 = LocalDate.now().plusDays(10);
+            LocalDate in12 = LocalDate.now().plusDays(12);
+            String id = service.addManualNotice("Made-up club meeting on " + in10.getDayOfMonth() + "/" + in10.getMonthValue()
+                    + "/" + in10.getYear() + " at 3pm in DK1", "WhatsApp", "Aina").getNotice().getId();
+
+            Reminder created = service.editNotice(id, "Club meeting moved", "Made-up club meeting moved to DK2",
+                    "Telegram", "Class Rep", "event", "high", in12.toString(), "19:30", "DK2", "Go to DK2.").getReminder();
+            Notice edited = service.getNotice(id);
+            Reminder[] left = service.getRemindersForNotice(id);
+            check("edit changes every field and marks the notice EDITED",
+                    edited.getTitle().equals("Club meeting moved") && edited.getBody().equals("Made-up club meeting moved to DK2")
+                    && edited.getSender().equals("Class Rep") && edited.getSourceLabel().equals("Added by me (from Telegram)")
+                    && edited.getCategory().equals("EVENT") && edited.getAiPriority().equals("HIGH")
+                    && edited.getVenue().equals("DK2") && edited.getAnalysedBy().equals(AnalysisResult.BY_STUDENT));
+            check("the reminder moves to the new date (old one removed)",
+                    in12.atTime(19, 30).equals(edited.getEventTime()) && created != null && left.length == 1
+                    && left[0].getDue().equals(in12.atTime(19, 30)) && left[0].getTitle().equals("Club meeting moved"));
+
+            try {
+                service.editNotice(id, "Bad", "text", "Telegram", "", "PARTY", "HIGH", "", "", "", "");
+                check("an invalid category is rejected and nothing changes", false);
+            } catch (InvalidInputException e) {
+                check("an invalid category is rejected and nothing changes",
+                        service.getNotice(id).getTitle().equals("Club meeting moved"));
+            }
+            try {
+                service.editNotice(id, "Club meeting moved", "text", "Telegram", "", "EVENT", "HIGH", "2026-02-31", "", "", "");
+                check("an impossible date is rejected", false);
+            } catch (InvalidInputException e) {
+                check("an impossible date is rejected", service.getNotice(id).getEventTime().equals(in12.atTime(19, 30)));
+            }
+            service.editNotice(id, "No date now", "Made-up club meeting moved to DK2", "Telegram", "", "EVENT", "LOW",
+                    "", "", "", "");
+            check("clearing the date removes the pending reminder",
+                    service.getNotice(id).getEventTime() == null && service.getRemindersForNotice(id).length == 0);
+            try {
+                service.editNotice("N9999", "t", "x", "Other", "", "OTHER", "LOW", "", "", "", "");
+                check("an unknown ID throws RecordNotFoundException", false);
+            } catch (RecordNotFoundException e) {
+                check("an unknown ID throws RecordNotFoundException", true);
+            }
+
+            service.importDemo();
+            Notice[] chats = service.listNotices("WHATSAPP", "", false, "");
+            try {
+                service.editNotice(chats[0].getId(), "Changed", "x", "Other", "", "OTHER", "LOW", "", "", "", "");
+                check("a WhatsApp notice cannot be edited", false);
+            } catch (InvalidInputException e) {
+                check("a WhatsApp notice cannot be edited", e.getMessage().startsWith("Only notices you added"));
+            }
+
+            UniHubService restarted = new UniHubService(base);
+            restarted.load();
+            check("the edit is saved and still there after a restart",
+                    restarted.getNotice(id).getTitle().equals("No date now")
+                    && restarted.getNotice(id).getAnalysedBy().equals(AnalysisResult.BY_STUDENT));
+        } finally {
+            deleteRecursively(base);
+        }
+    }
+
+    private static AIHelper oneModelHelper() {
+        return new AIHelper("https://x.invalid/v1/chat/completions", "k", "m", null);
     }
 
     private static void testRulesFallback() {

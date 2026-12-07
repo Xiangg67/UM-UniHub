@@ -36,7 +36,17 @@ Any **OpenAI-compatible chat completions** endpoint works, for example ILMU (if 
 - The real key lives only in `config.txt`, which is listed in `.gitignore`, so it never reaches GitHub or the source code.
 - Every AI request goes through `unihub.ai.AIHelper.ask(String prompt)`, using `java.net.HttpURLConnection`. JSON is built and read with String methods only (`JsonUtil`).
 - Every AI reply shown to the student is saved in `data/ai_log.txt`.
+- **Dates are checked by Java.** AI models often get weekdays and dates wrong, so every prompt includes a calendar and the rules "10/12 = 10 December", "give the start of a time range" and "never guess a time". Then `DateUtil.checkAiDate` compares the AI's date with the notice text and fixes a wrong weekday, a day/month mix-up, the end of a time range, or a time that is not written in the notice. Requests use temperature 0, so the same notice gets the same answer.
 - **No key or no internet?** `AIHelper` throws `AIServiceException`. UniHub catches it, shows "AI unavailable: …" and sorts notices with keyword rules instead, so the rest of the program keeps working.
+
+### Adding a notice from a screenshot
+
+In **Paste a notice** you can also drop in screenshots, photos or `.txt` files, several at once (or press Ctrl+V, or choose files). The AI reads each picture in turn (one request per picture, up to 10 at a time) and copies out every notice in it, for example each message in a WhatsApp chat screenshot. Each notice gets its own card: you check the text, set where you saw it and who sent it, remove what you don't need or add one the AI missed, and each one is then added like a pasted notice ("Added by me", sorted, merged with duplicates, reminder set). Each `.txt` file becomes a notice card straight away, without the AI.
+
+- This needs a model that can read images. Set `ai_vision_model` (with ILMU: `ilmu-vision-v1.3`, made for reading documents and posters); pictures then use it while normal sorting keeps `ai_model`. Left empty, `ai_model` is used for pictures too. No training is needed: the picture is sent in the same chat completions request (`AIHelper.ask(prompt, image)`).
+- Each card also shows the **date and start time** the notice is about, with the weekday written out, so you can check and change it before adding. If the notice writes no time, none is guessed: the card says so and the reminder uses 9:00 AM (11:59 PM for a deadline).
+- Java cannot read text in a picture by itself, so without the AI there is no fallback for pictures: UniHub says so and you can still type or paste the text.
+- The browser shrinks the picture before sending it. It is sent to the AI provider to be read and is never saved by UniHub.
 
 ## 3. Connecting Spectrum (UM's Moodle)
 
@@ -63,7 +73,7 @@ Windows stores every pop-up notification in `%LOCALAPPDATA%\Microsoft\Windows\No
 
 ## 5. Running the self-tests
 
-`test.bat` (or in NetBeans: right-click `test/unihub/test/SelfTest.java` → Run File) runs 86 checks covering JSON, the file formats, the arrays, duplicate merging, polymorphism, date finding, reminders, the AI fallback and invalid input.
+`test.bat` (or in NetBeans: right-click `test/unihub/test/SelfTest.java` → Run File) runs 126 checks covering JSON, the file formats, the arrays, duplicate merging, polymorphism, date finding, reminders, reading notices from a screenshot, checking the AI's dates, editing notices, the AI fallback and invalid input.
 
 ## 6. How the program is built
 
@@ -81,7 +91,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 
 **Look and fonts:** the GUI uses a dark "noir neo-brutalist" style (navy-black surfaces, one yellow accent, 2px black borders, hard shadows). Its three fonts (Cabinet Grotesk, Satoshi, Space Grotesk) are bundled in `web/fonts/`, so it looks the same without internet. Sources and licences are listed in [web/fonts/README.txt](web/fonts/README.txt).
 
-### Classes (33 Java classes in src, plus the SelfTest class)
+### Classes (34 Java classes in src, plus the SelfTest class)
 
 | Package | Classes |
 |---|---|
@@ -89,7 +99,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | `unihub.model` | `Notice` (abstract), `SpectrumNotice`, `ChatNotice`, `ManualNotice`, `Reminder`, `StudentProfile` |
 | `unihub.source` | `NoticeSource` (abstract), `SpectrumSource`, `WindowsNotificationSource`, `DemoSource` |
 | `unihub.service` | `UniHubService`, `NoticeManager`, `ReminderManager`, `ReportGenerator`, `SyncWorker`, `ActionResult` |
-| `unihub.ai` | `AIHelper`, `NoticeAnalyzer`, `AnalysisResult` |
+| `unihub.ai` | `AIHelper`, `NoticeAnalyzer`, `AnalysisResult`, `ExtractedNotice` |
 | `unihub.storage` | `FileManager`, `AppConfig` |
 | `unihub.web` | `ApiServer` |
 | `unihub.ui` | `ConsoleMenu` |
@@ -99,7 +109,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 
 ### Inheritance and polymorphism
 
-- **`Notice`** (abstract) → `SpectrumNotice`, `ChatNotice`, `ManualNotice`. Each overrides `getChannel()`, `getSourceLabel()`, `getTrustLevel()`, `baseWeight()` and `extraFields()`, and `SpectrumNotice` also overrides `getLink()`. The same text therefore gets a different trust level and priority depending on where it came from, and each subclass saves its own extra fields.
+- **`Notice`** (abstract) → `SpectrumNotice`, `ChatNotice`, `ManualNotice`. Each overrides `getChannel()`, `getSourceLabel()`, `getTrustLevel()`, `baseWeight()` and `extraFields()`, `SpectrumNotice` also overrides `getLink()`, and `ManualNotice` overrides `isEditable()` (only notices the student added can be edited). The same text therefore gets a different trust level and priority depending on where it came from, and each subclass saves its own extra fields.
 - **`NoticeSource`** (abstract) → `SpectrumSource`, `WindowsNotificationSource`, `DemoSource`. Each overrides `fetchNotices()`, `getIntervalSeconds()` and `isReady()`. The sync code loops over one `NoticeSource[]` array.
 
 ### Business rules
@@ -110,6 +120,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 4. **Reminders:** a notice with a future date gets a reminder automatically; never two for the same notice and time; never in the past.
 5. **Privacy:** only watched WhatsApp/Telegram groups are captured.
 6. **Deleting** a notice also deletes its pending reminders.
+6b. **Editing:** only notices the student added (USER_ADDED) can be edited, to fix a mistake after adding. Notices from Spectrum, WhatsApp and Telegram stay exactly as they arrived. Changing the date moves the notice's reminder.
 7. **Arrays** grow by copying into an array twice the size. No collections are used to store objects.
 
 ### Course topics (Week 1 – Week 10)
@@ -120,7 +131,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | Scanner input and `printf` output | `ConsoleMenu` |
 | Selection (`if`, `switch`) | `ConsoleMenu.handleChoice`, `FileManager.parseNotice`, `Notice.categoryWeight` |
 | Loops (`for`, `while`, nested) | `NoticeManager.sortByPriority` (selection sort), `ReminderManager` (insertion sort), `TextUtil.similarity` |
-| Methods and overloading | `NoticeManager.search(String)` / `search(String, String)`, `JsonUtil.getString` |
+| Methods and overloading | `NoticeManager.search(String)` / `search(String, String)`, `JsonUtil.getString`, `AIHelper.ask(prompt)` / `ask(prompt, image)` |
 | 1D arrays with counters | `NoticeManager`, `ReminderManager`, `StudentProfile`, `AppConfig` |
 | 2D arrays | `ReportGenerator.countByChannelAndCategory` (`int[][]`), `NoticeAnalyzer.CATEGORY_KEYWORDS` (`String[][]`) |
 | Strings and characters | `JsonUtil`, `TextUtil`, `DateUtil.findDateTime`, `WindowsNotificationSource.parseToastTexts` |
@@ -133,7 +144,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | Exception | Thrown when | Caught in |
 |---|---|---|
 | `AIServiceException` | no API key, no internet, AI error | `NoticeAnalyzer.analyse`, `UniHubService.generateDigest` (fallback) |
-| `InvalidInputException` | bad menu choice, bad date, empty notice, duplicate watch group | `ConsoleMenu`, `ApiServer` (shown as a message) |
+| `InvalidInputException` | bad menu choice, bad date, empty notice, duplicate watch group, a picture that is not PNG/JPG/WebP or too big, editing a notice that is not the student's | `ConsoleMenu`, `ApiServer` (shown as a message) |
 | `RecordNotFoundException` | unknown notice or reminder ID | `ConsoleMenu`, `ApiServer` (404) |
 | `SourceUnavailableException` | Spectrum not connected or token expired, no SQLite driver | `UniHubService.syncSource` (shown on the Sources page) |
 | `DataFileException` | a damaged line in a data file | `FileManager.loadAll` (line skipped, warning shown) |

@@ -9,6 +9,9 @@
 ai_api_url=https://api.openai.com/v1/chat/completions
 ai_api_key=PASTE_YOUR_API_KEY_HERE
 ai_model=PASTE_MODEL_NAME_HERE
+# Model used to read screenshots in "Paste a notice". Use one made for reading
+# images (for ILMU: ilmu-vision-v1.3). Leave it empty to use ai_model for pictures too.
+ai_vision_model=
 
 # ---- Spectrum (UM's Moodle) ----
 spectrum_url=https://spectrum.um.edu.my

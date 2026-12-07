@@ -237,6 +237,243 @@ public class DateUtil {
         return date.atTime(time[0], time[1]);
     }
 
+    // ===================== checking an AI's date =====================
+
+    /** Words that join the two ends of a time range, as in "7pm to 9pm" or "7pm - 9pm". */
+    private static final String[] RANGE_WORDS = {"-", "–", "to", "until", "till", "hingga", "sampai"};
+
+    /**
+     * Checks a date the AI gave against what the notice actually says, and
+     * corrects the mistakes AI models often make:
+     * 1. a date in the past although the notice writes a date that is not
+     *    (usually 10/12 read as 12 October; in Malaysia it means 10 December),
+     * 2. a weekday that does not match the one the notice names ("Tuesday"),
+     * 3. the end of a time range instead of its start (21:00 for "7pm to 9pm"),
+     * 4. a time that is not written in the notice at all (an invented time):
+     *    the first written time is used, or the default time when none is written.
+     *
+     * @param aiTime  the AI's date and time, or null when it found none (kept as null)
+     * @param text    the notice text
+     * @param posted  when the notice was posted ("Tuesday" means the next Tuesday from then)
+     * @return the corrected date and time, or null
+     */
+    public static LocalDateTime checkAiDate(LocalDateTime aiTime, String text, LocalDateTime posted,
+                                            int defaultHour, int defaultMinute) {
+        if (aiTime == null || posted == null) {
+            return aiTime;
+        }
+        LocalDate base = posted.toLocalDate();
+        LocalDate date = aiTime.toLocalDate();
+        LocalDate written = findExplicitDate(text, posted);
+        if (date.isBefore(base) && written != null && !written.isBefore(base)) {
+            date = written;                                    // rule 1
+        }
+        int weekday = findWeekday(text);
+        if (written == null && weekday >= 0 && date.getDayOfWeek().getValue() - 1 != weekday) {
+            date = nextWeekday(base, weekday);                 // rule 2
+        }
+        int[][] times = findTimes(text);
+        if (times.length == 0) {
+            return date.atTime(defaultHour, defaultMinute);    // rule 4: no time written
+        }
+        int row = indexOfTime(times, aiTime.getHour(), aiTime.getMinute());
+        if (row < 0) {
+            row = 0;                                           // rule 4: invented time
+        } else if (times[row][2] >= 0) {
+            row = times[row][2];                               // rule 3: end of a range
+        }
+        return date.atTime(times[row][0], times[row][1]);
+    }
+
+    /** True when the text writes a time such as 7pm, 19:00 or 2.30 pm. */
+    public static boolean hasWrittenTime(String text) {
+        return findTimes(text).length > 0;
+    }
+
+    /**
+     * Finds every time written in the text, in order. Each row is
+     * {hour, minute, start}: start is the row of the range's first time when
+     * this time ends a range ("9pm" in "7pm to 9pm"), otherwise -1.
+     * Uses an array with a counter that grows by doubling (business rule 7).
+     */
+    public static int[][] findTimes(String text) {
+        String[] tokens = splitRanges(TextUtil.safe(text).toLowerCase().split("[\\s,;()\\[\\]]+"));
+        int[][] found = new int[4][];
+        int count = 0;
+        int lastEnd = -10;   // token index where the previous time ended
+        for (int i = 0; i < tokens.length; i++) {
+            String next = i + 1 < tokens.length ? tokens[i + 1] : "";
+            int[] time = parseTime(tokens[i], next);
+            int end = i;
+            if (time != null && parseTime(tokens[i], "") == null) {
+                end = i + 1;                                   // "7" "pm": the next word was used
+            }
+            if (time == null && isDigits(tokens[i]) && isRangeWord(next) && i + 2 < tokens.length) {
+                String endSuffix = suffixOf(tokens[i + 2], i + 3 < tokens.length ? tokens[i + 3] : "");
+                time = parseTime(tokens[i], startSuffix(tokens[i], tokens[i + 2], endSuffix));   // "7 - 9pm", "11 - 1pm"
+            }
+            if (time == null) {
+                continue;
+            }
+            if (count == found.length) {
+                int[][] bigger = new int[found.length * 2][];
+                for (int j = 0; j < count; j++) {
+                    bigger[j] = found[j];
+                }
+                found = bigger;
+            }
+            boolean endsRange = count > 0 && i >= 2 && isRangeWord(tokens[i - 1]) && i - 2 == lastEnd;
+            found[count] = new int[] {time[0], time[1], endsRange ? count - 1 : -1};
+            count++;
+            lastEnd = end;
+            i = end;
+        }
+        int[][] result = new int[count][];
+        for (int i = 0; i < count; i++) {
+            result[i] = found[i];
+        }
+        return result;
+    }
+
+    /**
+     * Returns 0 (Monday) to 6 (Sunday) when the text names exactly one
+     * weekday ("Tuesday", "Selasa", "Tue"), otherwise -1. "Sat" and "Sun" are
+     * not counted because they are also ordinary words.
+     */
+    public static int findWeekday(String text) {
+        String[] tokens = TextUtil.safe(text).toLowerCase().split("[\\s,;()\\[\\]/.]+");
+        int found = -1;
+        for (int i = 0; i < tokens.length; i++) {
+            String token = cleanToken(tokens[i]);
+            if (token.equals("sat") || token.equals("sun")) {
+                continue;
+            }
+            int weekday = weekdayIndex(token);
+            if (weekday >= 0) {
+                if (found >= 0 && found != weekday) {
+                    return -1;   // two different weekdays: cannot tell which one is meant
+                }
+                found = weekday;
+            }
+        }
+        return found;
+    }
+
+    /** The first date written as numbers or with a month name ("10/12", "8 Dec"), or null. */
+    public static LocalDate findExplicitDate(String text, LocalDateTime now) {
+        if (TextUtil.isBlank(text)) {
+            return null;
+        }
+        String[] tokens = text.toLowerCase().split("[\\s,;()\\[\\]]+");
+        for (int i = 0; i < tokens.length; i++) {
+            String token = cleanToken(tokens[i]);
+            String next = i + 1 < tokens.length ? cleanToken(tokens[i + 1]) : "";
+            String afterNext = i + 2 < tokens.length ? cleanToken(tokens[i + 2]) : "";
+            LocalDate found = parseNumericDate(token, now);
+            if (found == null && dayNumber(token) > 0 && monthNumber(next) > 0) {
+                found = buildDate(dayNumber(token), monthNumber(next), afterNext, now);
+            }
+            if (found == null && monthNumber(token) > 0 && dayNumber(next) > 0) {
+                found = buildDate(dayNumber(next), monthNumber(token), afterNext, now);
+            }
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** The first day on or after from that falls on the weekday (0 = Monday). */
+    public static LocalDate nextWeekday(LocalDate from, int weekday) {
+        LocalDate day = from;
+        while (day.getDayOfWeek().getValue() - 1 != weekday) {
+            day = day.plusDays(1);
+        }
+        return day;
+    }
+
+    /**
+     * Reads a clock time from an AI reply such as "19:00", "7:30 PM" or "7pm".
+     * Returns {hour, minute}, or null for NONE or anything unreadable.
+     */
+    public static int[] parseClock(String text) {
+        if (TextUtil.isBlank(text)) {
+            return null;
+        }
+        String[] parts = text.trim().toLowerCase().split("\\s+");
+        return parseTime(parts[0], parts.length > 1 ? parts[1] : "");
+    }
+
+    /** Lines such as "Tue 8 Dec 2026 = 2026-12-08" for the given number of days, used in AI prompts. */
+    public static String calendarLines(LocalDate from, int days) {
+        StringBuilder sb = new StringBuilder();
+        DateTimeFormatter label = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH);
+        for (int i = 0; i < days; i++) {
+            LocalDate day = from.plusDays(i);
+            sb.append(day.format(label)).append(" = ").append(day).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Row of the time in the table, or -1. */
+    private static int indexOfTime(int[][] times, int hour, int minute) {
+        for (int i = 0; i < times.length; i++) {
+            if (times[i][0] == hour && times[i][1] == minute) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Splits "7pm-9pm" into "7pm", "-", "9pm" (dates such as 5-12-2026 are left alone). */
+    private static String[] splitRanges(String[] raw) {
+        String[] out = new String[raw.length * 3];
+        int count = 0;
+        LocalDateTime anyDay = LocalDateTime.of(2000, 1, 1, 0, 0);
+        for (int i = 0; i < raw.length; i++) {
+            String token = cleanToken(raw[i]);
+            if (token.isEmpty()) {
+                if (raw[i].equals("-") || raw[i].equals("\u2013")) {
+                    out[count++] = "-";   // "7 PM - 9 PM": keep the dash that joins the range
+                }
+                continue;
+            }
+            int dash = token.indexOf('-') >= 0 ? token.indexOf('-') : token.indexOf('–');
+            if (dash > 0 && dash < token.length() - 1 && parseNumericDate(token, anyDay) == null) {
+                out[count++] = token.substring(0, dash);
+                out[count++] = "-";
+                out[count++] = token.substring(dash + 1);
+            } else {
+                out[count++] = token;
+            }
+        }
+        String[] result = new String[count];
+        for (int i = 0; i < count; i++) {
+            result[i] = out[i];
+        }
+        return result;
+    }
+
+    /** True for "-", "to", "until" and the other words that join a time range. */
+    private static boolean isRangeWord(String token) {
+        for (int i = 0; i < RANGE_WORDS.length; i++) {
+            if (RANGE_WORDS[i].equals(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** "am" or "pm" taken from "9pm" or from "9" followed by "pm"; "" when there is none. */
+    private static String suffixOf(String token, String next) {
+        String word = token.replace("a.m", "am").replace("p.m", "pm");
+        if (word.endsWith("am") || word.endsWith("pm")) {
+            return word.substring(word.length() - 2);
+        }
+        String nextWord = next.replace("a.m", "am").replace("p.m", "pm");
+        return nextWord.equals("am") || nextWord.equals("pm") ? nextWord : "";
+    }
+
     /** Removes punctuation at both ends of a word, e.g. "(5/12/2026)." becomes "5/12/2026". */
     private static String cleanToken(String token) {
         int start = 0;
@@ -335,16 +572,20 @@ public class DateUtil {
     private static int[] parseTime(String token, String next) {
         String word = token.replace("a.m", "am").replace("p.m", "pm");
         String nextWord = next.replace("a.m", "am").replace("p.m", "pm");
+        String rangeEnd = "";
+        int dash = word.indexOf('-');
+        if (dash > 0) {
+            rangeEnd = word.substring(dash + 1);
+            word = word.substring(0, dash);   // a range such as 10:00-12:00 or 7pm-9pm starts at its first time
+        }
         String suffix = "";
         if (word.endsWith("am") || word.endsWith("pm")) {
             suffix = word.substring(word.length() - 2);
             word = word.substring(0, word.length() - 2);
+        } else if (rangeEnd.endsWith("am") || rangeEnd.endsWith("pm")) {
+            suffix = startSuffix(word, rangeEnd, rangeEnd.substring(rangeEnd.length() - 2));   // 7-9pm, 11-1pm
         } else if (nextWord.equals("am") || nextWord.equals("pm")) {
             suffix = nextWord;
-        }
-        int dash = word.indexOf('-');
-        if (dash > 0) {
-            word = word.substring(0, dash);   // a range such as 10:00-12:00 starts at 10:00
         }
         if (word.isEmpty()) {
             return null;
@@ -423,6 +664,26 @@ public class DateUtil {
         }
         int day = Integer.parseInt(digits);
         return day >= 1 && day <= 31 ? day : -1;
+    }
+
+    /**
+     * The am/pm of a range's start when only its end has one: "7-9pm" starts
+     * at 7pm, but "11-1pm" starts at 11am because the hour goes down.
+     */
+    private static String startSuffix(String start, String end, String endSuffix) {
+        if (endSuffix.isEmpty() || leadingNumber(start) <= leadingNumber(end) || leadingNumber(start) == 12) {
+            return endSuffix;
+        }
+        return endSuffix.equals("pm") ? "am" : "pm";
+    }
+
+    /** The whole number at the start of a word ("9" in "9:30pm"), or 99 when there is none. */
+    private static int leadingNumber(String word) {
+        int end = 0;
+        while (end < word.length() && end < 2 && Character.isDigit(word.charAt(end))) {
+            end++;
+        }
+        return end == 0 ? 99 : Integer.parseInt(word.substring(0, end));
     }
 
     /** True when the text is not empty and every character is a digit. */

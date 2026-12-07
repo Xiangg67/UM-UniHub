@@ -11,8 +11,10 @@ It serves the files in `web/`, and answers `/api/...` with JSON built by hand (`
 |---|---|---|---|
 | GET | `/api/status` | – | counts, AI state, the status of each source |
 | GET | `/api/notices?channel=&category=&unread=true&q=` | – | `{notices:[...], count}`, sorted by priority |
-| POST | `/api/notices` | `{text, channel, from}` | `{notice, merged, reminder, usedAI, message}` (paste a notice) |
+| POST | `/api/notices` | `{text, channel, from, posted?, eventDate?, eventTime?}` | `{notice, merged, reminder, usedAI, message}` (paste a notice; `posted` = `yyyy-MM-dd HH:mm` when it was posted, used for words like "tomorrow"; `eventDate` = `yyyy-MM-dd` checked by the student, `""` for no date, or left out to let the AI find it; `eventTime` = `HH:mm`, empty for 09:00, or 23:59 for a deadline) |
+| POST | `/api/notices/read-image` | `{image}` (`data:image/png\|jpeg\|webp;base64,...`, at most ~6 MB) | `{notices:[{sender, channel, posted, text, eventDate, eventTime, timeStated}], count}`: what the AI read in the picture (`channel` is its guess of WhatsApp/Telegram/Email/Spectrum/Other, or empty; `eventDate`/`eventTime` are checked by `DateUtil.checkAiDate`; `eventTime` is empty and `timeStated` false when the notice writes no time). Nothing is saved; the page adds the ones the student keeps with `POST /api/notices`. 400 when the picture is not accepted or the AI is unavailable. |
 | GET | `/api/notices/{id}` | – | `{notice, reminders}` and marks the notice read |
+| POST | `/api/notices/{id}/edit` | `{title, text, channel, from, category, priority, eventDate, eventTime, venue, summary}` | `{notice, reminder, message}`. Only for notices the student added (`editable: true`); others get 400. The notice's pending reminder at the old date is replaced by one at the new date. |
 | POST | `/api/notices/{id}/unread` | – | `{ok}` |
 | DELETE | `/api/notices/{id}` | – | `{ok, removedReminders}` |
 | GET | `/api/reminders` | – | `{reminders:[...]}` (pending, earliest first, each with a `bucket`) |
@@ -30,4 +32,4 @@ It serves the files in `web/`, and answers `/api/...` with JSON built by hand (`
 | POST | `/api/spectrum/disconnect` | – | `{ok}` |
 | GET / POST | `/api/profile` | `{name, matric}` | `{name, matric}` |
 
-Notice JSON fields: `id, title, channel, sourceLabel, trust, category, priority, read, confirmations, alsoSeenOn, received, eventTime, eventFriendly, eventPassed, venue, summary, analysedBy, preview`, plus `body, sender, link` in the detail view.
+Notice JSON fields: `id, title, channel, sourceLabel, trust, category, priority, read, confirmations, alsoSeenOn, received, eventTime, eventFriendly, eventPassed, venue, summary, analysedBy, editable, preview`, plus `body, sender, link, aiPriority, pastedFrom` in the detail view.
