@@ -276,7 +276,8 @@ public class ApiServer implements HttpHandler {
             NoticeSource s = sources[i];
             items[i] = new JsonBuilder().add("name", s.getName()).add("ready", s.isReady())
                     .add("lastRun", s.getLastRun() == null ? "never" : DateUtil.friendly(s.getLastRun(), now))
-                    .add("status", s.getLastStatus()).add("auto", s.getIntervalSeconds() > 0).build();
+                    .add("status", s.getLastStatus()).add("auto", s.getIntervalSeconds() > 0)
+                    .add("forThisComputer", s.isForThisComputer()).build();
         }
         return new JsonBuilder()
                 .add("student", service.getProfile().getName())

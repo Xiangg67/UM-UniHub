@@ -16,6 +16,7 @@ import unihub.model.Notice;
 import unihub.model.Reminder;
 import unihub.model.StudentProfile;
 import unihub.source.DemoSource;
+import unihub.source.MacNotificationSource;
 import unihub.source.NoticeSource;
 import unihub.source.SpectrumSource;
 import unihub.source.WindowsNotificationSource;
@@ -51,6 +52,7 @@ public class UniHubService {
 
     private final SpectrumSource spectrum;
     private final WindowsNotificationSource windows;
+    private final MacNotificationSource mac;
     private final DemoSource demo;
     /** Every source in one array, used polymorphically by the sync code. */
     private final NoticeSource[] sources;
@@ -73,9 +75,11 @@ public class UniHubService {
         ai = new AIHelper(config.get("ai_api_url"), config.get("ai_api_key"), config.get("ai_model"), files);
         analyzer = new NoticeAnalyzer(ai);
         spectrum = new SpectrumSource(config);
-        windows = new WindowsNotificationSource(config, profile, new File(files.getDataDir(), "tmp"));
+        File tmpDir = new File(files.getDataDir(), "tmp");
+        windows = new WindowsNotificationSource(config, profile, tmpDir);
+        mac = new MacNotificationSource(config, profile, tmpDir, this);
         demo = new DemoSource(new File(files.getDataDir(), "demo" + File.separator + "demo_feed.txt"));
-        sources = new NoticeSource[] {spectrum, windows, demo};
+        sources = new NoticeSource[] {spectrum, windows, mac, demo};
     }
 
     // ===================== start-up and saving =====================
@@ -221,6 +225,11 @@ public class UniHubService {
         return notices.isSeen(sourceRef);
     }
 
+    /** True when a message with this source ID was imported before (used by the macOS source). */
+    public boolean isImported(String sourceRef) {
+        return isSeen(sourceRef);
+    }
+
     // ===================== syncing sources =====================
 
     /** Called by SyncWorker: checks every source whose interval has passed. Returns the number of new notices. */
@@ -240,8 +249,8 @@ public class UniHubService {
     public String syncAll() {
         StringBuilder summary = new StringBuilder();
         for (int i = 0; i < sources.length; i++) {
-            if (sources[i] == demo) {
-                continue;
+            if (sources[i] == demo || !sources[i].isForThisComputer()) {
+                continue;               // the demo and the other operating system's source are skipped
             }
             if (summary.length() > 0) {
                 summary.append('\n');

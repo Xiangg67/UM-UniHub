@@ -72,6 +72,12 @@ public class WindowsNotificationSource extends NoticeSource {
                 && config.getBoolean("capture_windows_notifications", true);
     }
 
+    /** This source only works on Windows; on a Mac the screens hide it. */
+    @Override
+    public boolean isForThisComputer() {
+        return System.getProperty("os.name", "").startsWith("Windows");
+    }
+
     @Override
     public Notice[] fetchNotices() throws SourceUnavailableException {
         if (profile.getWatchCount() == 0) {
@@ -231,12 +237,5 @@ public class WindowsNotificationSource extends NoticeSource {
             result[i] = texts[i];
         }
         return result;
-    }
-
-    /** True for pop-ups that only say how many messages arrived, e.g. "5 new messages". */
-    private static boolean isSummaryOnly(String body) {
-        String lower = body.toLowerCase().trim();
-        return lower.endsWith("new messages") || lower.endsWith("new message") || lower.equals("photo")
-                || lower.equals("sticker") || lower.isEmpty();
     }
 }

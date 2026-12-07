@@ -34,6 +34,15 @@ public abstract class NoticeSource {
      */
     public abstract Notice[] fetchNotices() throws SourceUnavailableException;
 
+    /**
+     * False for a source that only works on another operating system, such as
+     * the Windows notification source on a Mac. The screens hide those sources.
+     * Most sources work everywhere, so the default is true.
+     */
+    public boolean isForThisComputer() {
+        return true;
+    }
+
     /** True when the source is ready and its interval has passed since the last check. */
     public synchronized boolean isDue(LocalDateTime now) {
         if (getIntervalSeconds() <= 0 || !isReady()) {
@@ -81,5 +90,15 @@ public abstract class NoticeSource {
             result[i] = list[i];
         }
         return result;
+    }
+
+    /**
+     * Helper for the notification sources: true for pop-ups that only say how
+     * many messages arrived ("5 new messages") or that hold no text ("Photo").
+     */
+    protected static boolean isSummaryOnly(String body) {
+        String lower = body.toLowerCase().trim();
+        return lower.endsWith("new messages") || lower.endsWith("new message") || lower.equals("photo")
+                || lower.equals("sticker") || lower.isEmpty();
     }
 }
