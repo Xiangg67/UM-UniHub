@@ -70,7 +70,7 @@ macOS keeps notifications in `~/Library/Group Containers/group.com.apple.usernot
 Each notification's text is stored as a binary property list. UniHub runs macOS's built-in `plutil` tool (through Java's `ProcessBuilder`) to turn it into XML, and every other step (query, watchlist check, reading the text, building the notice) is in Java.
 
 **Privacy:** only chats on the watchlist are captured. Every other chat is ignored and never saved.
-**Limits:** Windows deletes a pop-up once it is dismissed, apps may group messages into "5 new messages", and notifications only arrive while the computer is on. On a Mac, UniHub only reads notifications from the last 7 days, and a chat that is open in the app shows no notification. If you see something these miss, use **Paste a notice**.
+**Limits:** Windows deletes a pop-up once it is dismissed, apps may group messages into "5 new messages", and notifications only arrive while the computer is on. On a Mac, UniHub only reads notifications from the last 7 days, and a chat that is open in the app shows no notification. Telegram replaces its notification when a newer message arrives (UniHub notices this by the newer delivery time), and removes it when you read the chat elsewhere, so a message read within 30 seconds may be missed. If you see something these miss, use **Paste a notice**.
 
 ## 5. Running the self-tests
 

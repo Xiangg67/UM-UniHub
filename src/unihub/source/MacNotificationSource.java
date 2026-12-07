@@ -36,8 +36,12 @@ import unihub.util.TextUtil;
  *
  * Only groups on the student's watchlist are kept (business rule 5). Only
  * notifications from the last 7 days are read, and a notification is never
- * converted twice: rows handled since start-up and rows already imported are
- * skipped before plutil runs.
+ * converted twice: each check only reads rows delivered after the newest one
+ * already handled, and rows already imported are skipped before plutil runs.
+ *
+ * Checking the delivery time (not the row number) matters because an app can
+ * replace its notification: Telegram reuses the same row for a newer message
+ * and gives it a new delivery time, while WhatsApp adds a new row each time.
  *
  * Needs lib/sqlite-jdbc.jar on the class path and Full Disk Access for the
  * program that runs Java (Terminal or the IDE).
@@ -58,8 +62,11 @@ public class MacNotificationSource extends NoticeSource {
     private final File workDir;
     private final UniHubService service;
 
-    /** Highest record number already handled since start-up; later checks start after it. */
-    private long lastHandledRecId = 0;
+    /**
+     * Delivery time (Apple seconds) of the newest notification already handled
+     * since start-up; later checks only read notifications delivered after it.
+     */
+    private double lastHandledTime = 0;
     /** How many notifications in the last check could not be read (damaged records). */
     private int unreadableCount = 0;
 
@@ -124,7 +131,7 @@ public class MacNotificationSource extends NoticeSource {
 
         Notice[] found = new Notice[20];
         int count = 0;
-        long highestRecId = lastHandledRecId;
+        double newestTime = lastHandledTime;
         File copy = copyDatabase(live);
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + copy.getAbsolutePath());
              Statement statement = connection.createStatement();
@@ -132,7 +139,7 @@ public class MacNotificationSource extends NoticeSource {
             while (rows.next()) {
                 long recId = rows.getLong(1);
                 double delivered = rows.getDouble(2);
-                highestRecId = Math.max(highestRecId, recId);
+                newestTime = Math.max(newestTime, delivered);
                 String sourceRef = "MAC-" + recId + "-" + (long) delivered;
                 byte[] data = rows.getBytes(4);
                 if (data == null || service.isImported(sourceRef)) {
@@ -154,7 +161,7 @@ public class MacNotificationSource extends NoticeSource {
         } finally {
             deleteCopy(copy);   // the copy holds every notification on this Mac, so never leave it lying around
         }
-        lastHandledRecId = highestRecId;
+        lastHandledTime = newestTime;
         return trim(found, count);
     }
 
@@ -178,14 +185,19 @@ public class MacNotificationSource extends NoticeSource {
         throw new SourceUnavailableException(NO_ACCESS);
     }
 
-    /** The SQL for WhatsApp/Telegram rows from the last 7 days that were not handled yet. */
+    /**
+     * The SQL for WhatsApp/Telegram rows from the last 7 days that were
+     * delivered after the newest notification already handled. A row that an
+     * app reused for a newer message has a newer delivery time, so it is read again.
+     */
     private String buildQuery(LocalDateTime now) {
-        long cutOff = DateUtil.toAppleTime(now.minusDays(DAYS_BACK));   // numbers made here, so safe to join
+        double cutOff = DateUtil.toAppleTime(now.minusDays(DAYS_BACK));
+        double since = Math.max(cutOff, lastHandledTime);   // a number made here, so safe to join
         return "SELECT r.rec_id, r.delivered_date, a.identifier, r.data "
                 + "FROM record r JOIN app a ON r.app_id = a.app_id "
                 + "WHERE (lower(a.identifier) LIKE '%whatsapp%' OR lower(a.identifier) LIKE '%telegram%') "
-                + "AND r.delivered_date > " + cutOff + " AND r.rec_id > " + lastHandledRecId + " "
-                + "ORDER BY r.rec_id";
+                + "AND r.delivered_date > " + since + " "
+                + "ORDER BY r.delivered_date";
     }
 
     /**
