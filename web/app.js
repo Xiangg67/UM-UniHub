@@ -190,7 +190,8 @@ async function loadHome() {
 }
 
 function renderSyslog(s) {
-  const rows = s.sources.map((src) => {
+  // hide a notification source that only works on the other operating system
+  const rows = s.sources.filter((src) => src.forThisComputer !== false).map((src) => {
     const [kind, label] = !src.ready ? ['off', 'OFF']
       : src.lastRun === 'never' ? ['idle', 'IDLE']
         : /missing|not found|first|could not|error|fail|unavailable/i.test(src.status || '') ? ['warn', 'WARN'] : ['ok', 'OK'];
@@ -226,8 +227,8 @@ function renderSignals(notices) {
         <span class="quote-mark" aria-hidden="true">&ldquo;</span>
         <blockquote>${highlight(n.summary || n.preview || n.title)}</blockquote>
         <div class="sig-meta"><span class="chan c-${esc(n.channel)}">${esc(n.sourceLabel)}</span>
-          <span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>
           <span class="prio">${esc(n.priority)}</span>${due}
+          <span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>
           <span class="sig-title">${esc(n.title)}</span></div>
       </article>`;
   }).join('');
@@ -263,8 +264,8 @@ function noticeItem(n) {
   return `<li class="${classes.join(' ')}" data-id="${esc(n.id)}" tabindex="0">
       <div class="notice-top"><span class="chan c-${esc(n.channel)}">${esc(n.sourceLabel)}</span><span>${esc(n.received)}</span></div>
       <div class="notice-title">${esc(n.title)}</div>
-      <div class="notice-meta"><span class="prio">${esc(n.priority)}</span><span class="tag">${esc(n.category)}</span>`
-    + `<span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>${multi}${due}</div>
+      <div class="notice-meta"><span class="prio">${esc(n.priority)}</span>${due}<span class="tag">${esc(n.category)}</span>`
+    + `<span class="trust t-${esc(n.trust)}">${esc(TRUST_TEXT[n.trust] || n.trust)}</span>${multi}</div>
     </li>`;
 }
 
@@ -470,7 +471,9 @@ async function loadSources(full) {
   $('#spectrum-connected').hidden = !spectrum.connected;
   if (full) $('#spectrum-launch').href = spectrum.launchUrl;
 
-  const chat = find('WhatsApp');
+  // there is one WhatsApp/Telegram source per operating system: use this computer's one
+  const chats = status.sources.filter((s) => s.name.startsWith('WhatsApp'));
+  const chat = chats.find((s) => s.forThisComputer) || chats[0];
   const chatOk = chat && chat.ready && chat.lastRun !== 'never' && !/missing|not found|first|could not/i.test(chat.status);
   $('#chat-state').textContent = !chat || !chat.ready ? 'Off' : chatOk ? 'Watching' : 'Needs setup';
   $('#chat-state').className = 'pill ' + (chatOk ? 'ok' : 'warn');

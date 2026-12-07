@@ -33,6 +33,9 @@ public class DateUtil {
     /** Milliseconds between 1601-01-01 (start of Windows FILETIME) and 1970-01-01. */
     private static final long FILETIME_OFFSET_MS = 11644473600000L;
 
+    /** Seconds between 1970-01-01 (Unix time) and 2001-01-01 (Apple's reference date). */
+    private static final long APPLE_EPOCH_OFFSET_S = 978307200L;
+
     private static final String[] MONTHS_SHORT = {
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"
     };
@@ -178,6 +181,20 @@ public class DateUtil {
     public static LocalDateTime fromFileTime(long fileTime) {
         long epochMillis = fileTime / 10000L - FILETIME_OFFSET_MS;
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMillis), ZoneId.systemDefault());
+    }
+
+    /**
+     * Converts an Apple time (seconds since 2001-01-01, used by the macOS
+     * notification database, with a decimal part) to local time.
+     */
+    public static LocalDateTime fromAppleTime(double seconds) {
+        long epochMillis = Math.round((seconds + APPLE_EPOCH_OFFSET_S) * 1000.0);
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMillis), ZoneId.systemDefault());
+    }
+
+    /** Converts local time to Apple time (seconds since 2001-01-01). */
+    public static long toAppleTime(LocalDateTime time) {
+        return toEpochSeconds(time) - APPLE_EPOCH_OFFSET_S;
     }
 
     /**
