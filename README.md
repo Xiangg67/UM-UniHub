@@ -4,7 +4,7 @@ WIX1002 Fundamentals of Programming · Track 2: Campus Life & Student Services
 
 UM sends important information through too many channels — Spectrum, WhatsApp groups and Telegram channels — and no single one is the official place to look. **UniHub** collects notices from all three, uses AI to understand each one (what it is, how urgent it is, which date and place matter), merges copies of the same notice that arrive on different channels, and turns dates into reminders. The student sees **one organised inbox** and **a list of upcoming events**.
 
-- **Backend:** Java only (JDK 17 or newer). No external libraries, except the optional SQLite JDBC driver used to read Windows notifications.
+- **Backend:** Java only (JDK 17 or newer). No external libraries, except the optional SQLite JDBC driver used to read Windows and macOS notifications.
 - **Frontend:** HTML/CSS/JavaScript served by the JDK's built-in HTTP server, plus a Scanner text menu. Both use the same Java backend.
 - **User role:** Student (one role).
 
@@ -14,7 +14,7 @@ UM sends important information through too many channels — Spectrum, WhatsApp 
 
 1. Install JDK 17 or newer (Apache NetBeans works).
 2. **NetBeans:** File → Open Project → choose this folder → Run Project (F6).
-   **Or without an IDE:** double-click `run.bat`.
+   **Or without an IDE:** double-click `run.bat` (Windows), or run `./run.sh` in Terminal (macOS).
 3. The browser opens at **http://localhost:8080** and the text menu appears in the Output window or console. Both work at the same time.
 4. Go to **Sources → Import demo notices** to load 10 sample notices from Spectrum, WhatsApp and Telegram.
 5. *(Optional)* Add an AI key (section 2) and restart. Without a key, every feature still works: UniHub shows a clear "AI unavailable" message and uses its own keyword rules.
@@ -49,7 +49,7 @@ Spectrum signs students in with Microsoft 365, so UniHub never asks for a passwo
 
 The token is saved in `config.txt` only. UniHub then checks Spectrum every 15 minutes (`spectrum_poll_minutes`). It reads course announcements, plus upcoming assignment and quiz deadlines from the Spectrum calendar.
 
-## 4. WhatsApp and Telegram (Windows notifications)
+## 4. WhatsApp and Telegram (Windows or macOS notifications)
 
 Windows stores every pop-up notification in `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`. Every 30 seconds UniHub copies that file to `data/tmp/`, reads the WhatsApp and Telegram pop-ups from the copy, and then deletes the copy.
 
@@ -58,12 +58,23 @@ Windows stores every pop-up notification in `%LOCALAPPDATA%\Microsoft\Windows\No
    In Telegram: Settings → Notifications → use Windows (native) notifications.
 3. In UniHub, **Sources → WhatsApp & Telegram**, add your class groups to the watchlist (for example `FSKTM Y1 2026`).
 
+**On a Mac** (macOS 15 Sequoia tested; older versions keep the database elsewhere, which UniHub also tries):
+
+macOS keeps notifications in `~/Library/Group Containers/group.com.apple.usernoted/db2/db`. Every 30 seconds UniHub copies it (with its `-wal`/`-shm` journal files) to `data/tmp/`, reads the WhatsApp and Telegram rows, and deletes the copy.
+
+1. The SQLite driver is the same `lib/sqlite-jdbc.jar` (it works on Intel and Apple Silicon Macs).
+2. Install **WhatsApp** and **Telegram** for Mac. In System Settings → Notifications, allow both with **Show previews: Always**.
+3. Give **Full Disk Access** (System Settings → Privacy & Security) to the program you run Java from (Terminal, NetBeans, IntelliJ or VS Code), then restart it.
+4. Start UniHub with `./run.sh` and add your class groups on **Sources → WhatsApp & Telegram**.
+
+Each notification's text is stored as a binary property list. UniHub runs macOS's built-in `plutil` tool (through Java's `ProcessBuilder`) to turn it into XML, and every other step (query, watchlist check, reading the text, building the notice) is in Java.
+
 **Privacy:** only chats on the watchlist are captured. Every other chat is ignored and never saved.
-**Limits:** Windows deletes a pop-up once it is dismissed, apps may group messages into "5 new messages", and notifications only arrive while the PC is on. If you see something these miss, use **Paste a notice**.
+**Limits:** Windows deletes a pop-up once it is dismissed, apps may group messages into "5 new messages", and notifications only arrive while the computer is on. On a Mac, UniHub only reads notifications from the last 7 days, and a chat that is open in the app shows no notification. If you see something these miss, use **Paste a notice**.
 
 ## 5. Running the self-tests
 
-`test.bat` (or in NetBeans: right-click `test/unihub/test/SelfTest.java` → Run File) runs 86 checks covering JSON, the file formats, the arrays, duplicate merging, polymorphism, date finding, reminders, the AI fallback and invalid input.
+`test.bat` (Windows) or `./test.sh` (macOS), or in NetBeans right-click `test/unihub/test/SelfTest.java` → Run File, runs 97 checks covering JSON, the file formats, the arrays, duplicate merging, polymorphism, date finding, reminders, the AI fallback, invalid input and the notification readers.
 
 ## 6. How the program is built
 
@@ -74,20 +85,20 @@ SyncWorker thread (every 10 s) ---------------------------+        |
      NoticeManager (Notice[] + count)    ReminderManager (Reminder[] + count)
      NoticeAnalyzer -> AIHelper -> AI API       ReportGenerator -> reports/*.txt
      FileManager -> data/*.txt
-     NoticeSource[] = { SpectrumSource, WindowsNotificationSource, DemoSource }
+     NoticeSource[] = { SpectrumSource, WindowsNotificationSource, MacNotificationSource, DemoSource }
 ```
 
 **How the frontend connects to the backend:** `Main` starts `ApiServer`, which listens on `127.0.0.1:8080`. The page calls `fetch('/api/notices')` and similar addresses. `ApiServer` passes each request to `UniHubService` and returns JSON built by hand. The JavaScript only displays the results; every rule runs in Java. See [docs/API.md](docs/API.md).
 
 **Look and fonts:** the GUI uses a dark "noir neo-brutalist" style (navy-black surfaces, one yellow accent, 2px black borders, hard shadows). Its three fonts (Cabinet Grotesk, Satoshi, Space Grotesk) are bundled in `web/fonts/`, so it looks the same without internet. Sources and licences are listed in [web/fonts/README.txt](web/fonts/README.txt).
 
-### Classes (33 Java classes in src, plus the SelfTest class)
+### Classes (34 Java classes in src, plus the SelfTest class)
 
 | Package | Classes |
 |---|---|
 | `unihub` | `Main` |
 | `unihub.model` | `Notice` (abstract), `SpectrumNotice`, `ChatNotice`, `ManualNotice`, `Reminder`, `StudentProfile` |
-| `unihub.source` | `NoticeSource` (abstract), `SpectrumSource`, `WindowsNotificationSource`, `DemoSource` |
+| `unihub.source` | `NoticeSource` (abstract), `SpectrumSource`, `WindowsNotificationSource`, `MacNotificationSource`, `DemoSource` |
 | `unihub.service` | `UniHubService`, `NoticeManager`, `ReminderManager`, `ReportGenerator`, `SyncWorker`, `ActionResult` |
 | `unihub.ai` | `AIHelper`, `NoticeAnalyzer`, `AnalysisResult` |
 | `unihub.storage` | `FileManager`, `AppConfig` |
@@ -100,7 +111,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 ### Inheritance and polymorphism
 
 - **`Notice`** (abstract) → `SpectrumNotice`, `ChatNotice`, `ManualNotice`. Each overrides `getChannel()`, `getSourceLabel()`, `getTrustLevel()`, `baseWeight()` and `extraFields()`, and `SpectrumNotice` also overrides `getLink()`. The same text therefore gets a different trust level and priority depending on where it came from, and each subclass saves its own extra fields.
-- **`NoticeSource`** (abstract) → `SpectrumSource`, `WindowsNotificationSource`, `DemoSource`. Each overrides `fetchNotices()`, `getIntervalSeconds()` and `isReady()`. The sync code loops over one `NoticeSource[]` array.
+- **`NoticeSource`** (abstract) → `SpectrumSource`, `WindowsNotificationSource`, `MacNotificationSource`, `DemoSource`. Each overrides `fetchNotices()`, `getIntervalSeconds()` and `isReady()`. The two notification sources also override `isForThisComputer()`, so each computer only shows its own one, and share the parent's `isSummaryOnly()` rule. The sync code loops over one `NoticeSource[]` array.
 
 ### Business rules
 
@@ -123,7 +134,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | Methods and overloading | `NoticeManager.search(String)` / `search(String, String)`, `JsonUtil.getString` |
 | 1D arrays with counters | `NoticeManager`, `ReminderManager`, `StudentProfile`, `AppConfig` |
 | 2D arrays | `ReportGenerator.countByChannelAndCategory` (`int[][]`), `NoticeAnalyzer.CATEGORY_KEYWORDS` (`String[][]`) |
-| Strings and characters | `JsonUtil`, `TextUtil`, `DateUtil.findDateTime`, `WindowsNotificationSource.parseToastTexts` |
+| Strings and characters | `JsonUtil`, `TextUtil`, `DateUtil.findDateTime`, `WindowsNotificationSource.parseToastTexts`, `MacNotificationSource.plistValue` |
 | Text file I/O | `FileManager` (`PrintWriter`, `BufferedReader`), `AppConfig` |
 | Classes and objects | every class (constructors, encapsulation, `static`, `toString`) |
 | Inheritance, polymorphism, exceptions | `Notice`/`NoticeSource` hierarchies; 5 custom exceptions |
@@ -135,7 +146,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | `AIServiceException` | no API key, no internet, AI error | `NoticeAnalyzer.analyse`, `UniHubService.generateDigest` (fallback) |
 | `InvalidInputException` | bad menu choice, bad date, empty notice, duplicate watch group | `ConsoleMenu`, `ApiServer` (shown as a message) |
 | `RecordNotFoundException` | unknown notice or reminder ID | `ConsoleMenu`, `ApiServer` (404) |
-| `SourceUnavailableException` | Spectrum not connected or token expired, no SQLite driver | `UniHubService.syncSource` (shown on the Sources page) |
+| `SourceUnavailableException` | Spectrum not connected or token expired, no SQLite driver, no Full Disk Access on a Mac | `UniHubService.syncSource` (shown on the Sources page) |
 | `DataFileException` | a damaged line in a data file | `FileManager.loadAll` (line skipped, warning shown) |
 
 ## 7. Files
@@ -156,5 +167,6 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | AI shows "not set up" | Fill in `ai_api_url`, `ai_api_key` and `ai_model` in `config.txt`, then restart. |
 | AI shows "offline" | Check the internet connection and the key. Hover over the AI badge to see the exact error. |
 | WhatsApp/Telegram: "SQLite driver missing" | Put `sqlite-jdbc.jar` in `lib/` (section 4). |
+| WhatsApp/Telegram on a Mac: "Cannot open the macOS notification database" | Give Full Disk Access to Terminal or your IDE (section 4), then restart it. |
 | WhatsApp/Telegram: nothing arrives | Check the group name on the watchlist matches the notification title, and that message previews are on. |
 | Spectrum: "token is invalid or expired" | Connect Spectrum again (section 3). |
