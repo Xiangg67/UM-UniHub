@@ -4,6 +4,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import unihub.ai.AIHelper;
 import unihub.ai.AnalysisResult;
@@ -22,8 +23,10 @@ import unihub.service.NoticeManager;
 import unihub.service.ReminderManager;
 import unihub.service.ReportGenerator;
 import unihub.source.DemoSource;
+import unihub.source.MacNotificationSource;
 import unihub.source.SpectrumSource;
 import unihub.source.WindowsNotificationSource;
+import unihub.storage.AppConfig;
 import unihub.storage.FileManager;
 import unihub.ui.ConsoleMenu;
 import unihub.util.DateUtil;
@@ -57,6 +60,7 @@ public class SelfTest {
         testReminders();
         testSpectrumToken();
         testToastParsing();
+        testMacNotifications();
         testAiFallback();
         testInputValidation();
         testFileManager();
@@ -339,6 +343,37 @@ public class SelfTest {
         String[] texts = WindowsNotificationSource.parseToastTexts(xml);
         check("two text lines read and decoded", texts.length == 2 && texts[0].equals("FSKTM Y1 2026")
                 && texts[1].equals("Ali: Quiz moved to DK2 & starts 2pm"));
+    }
+
+    private static void testMacNotifications() {
+        section("macOS notifications (made-up sample, no Mac needed)");
+        String xml = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>app</key>\n\t<string>ru.keepcoder.telegram</string>\n"
+                + "\t<key>req</key>\n\t<dict>\n\t\t<key>body</key>\n\t\t<string>Quiz moved to DK2 &amp; starts 2pm</string>\n"
+                + "\t\t<key>subt</key>\n\t\t<string>Ali</string>\n\t\t<key>titl</key>\n\t\t<string>\u200EFSKTM Y1 2026</string>\n"
+                + "\t\t<key>thre</key>\n\t\t<string/>\n\t</dict>\n</dict>\n</plist>\n";
+        check("title read from the plist XML", MacNotificationSource.cleanText(MacNotificationSource.plistValue(xml, "titl"))
+                .equals("FSKTM Y1 2026"));
+        check("subtitle read", MacNotificationSource.plistValue(xml, "subt").equals("Ali"));
+        check("message read and &amp; decoded", MacNotificationSource.plistValue(xml, "body")
+                .equals("Quiz moved to DK2 & starts 2pm"));
+        check("missing or empty key gives empty text", MacNotificationSource.plistValue(xml, "atta").isEmpty()
+                && MacNotificationSource.plistValue(xml, "thre").isEmpty());
+        check("invisible direction marks removed", MacNotificationSource.cleanText("\u200E Ali \u200F").equals("Ali"));
+
+        LocalDateTime start = LocalDateTime.ofInstant(LocalDateTime.of(2001, 1, 1, 0, 0).toInstant(ZoneOffset.UTC),
+                java.time.ZoneId.systemDefault());
+        check("Apple time 0 is 1 Jan 2001 (UTC)", DateUtil.fromAppleTime(0).equals(start));
+        check("Apple time round trip", DateUtil.fromAppleTime(DateUtil.toAppleTime(NOW)).equals(NOW));
+
+        check("shared rule: \"5 new messages\" is only a summary", MacNotificationSource.isSummaryNotification("5 new messages"));
+        check("shared rule: \"Photo\" with an emoji is only a summary", MacNotificationSource.isSummaryNotification("\u200E\uD83D\uDCF7 Photo"));
+        check("shared rule: a real message is kept", !MacNotificationSource.isSummaryNotification("Quiz 3 moved to 9 Dec"));
+
+        File dir = new File("data/tmp");
+        AppConfig config = new AppConfig(new File(dir, "no-such-config.txt"));
+        WindowsNotificationSource windows = new WindowsNotificationSource(config, new StudentProfile(), dir);
+        MacNotificationSource mac = new MacNotificationSource(config, new StudentProfile(), dir, null);
+        check("exactly one notification source is for this computer", windows.isForThisComputer() != mac.isForThisComputer());
     }
 
     private static void testAiFallback() {
