@@ -10,6 +10,7 @@ import unihub.ai.AIHelper;
 import unihub.ai.AnalysisResult;
 import unihub.ai.ExtractedNotice;
 import unihub.ai.NoticeAnalyzer;
+import unihub.ai.SharedAi;
 import unihub.exception.AIServiceException;
 import unihub.exception.DataFileException;
 import unihub.exception.InvalidInputException;
@@ -67,6 +68,7 @@ public class SelfTest {
         testToastParsing();
         testMacNotifications();
         testAiFallback();
+        testTeamRelay();
         testInputValidation();
         testFileManager();
         testReport();
@@ -633,6 +635,43 @@ public class SelfTest {
                 new ManualNotice("m", "", "Me", "Assignment 3 due 9/12/2026", NOW, ""), NOW);
         check("analyse() falls back to the rules with a clear message", !r.usedAI()
                 && r.getMessage().startsWith("AI unavailable") && r.getCategory().equals("ASSIGNMENT"));
+    }
+
+    private static void testTeamRelay() throws Exception {
+        section("Team AI relay when config.txt has no key");
+        File missing = new File("data/tmp/no-such-config.txt");
+
+        AppConfig empty = new AppConfig(missing);
+        AIHelper relay = AIHelper.fromConfig(empty, null);
+        check("no key at all uses the team relay", relay.isUsingTeamRelay() && relay.isConfigured());
+        check("relay uses the shared text model", relay.modelFor(false).equals(SharedAi.MODEL));
+        check("relay uses the shared vision model for pictures", relay.modelFor(true).equals(SharedAi.VISION_MODEL));
+
+        AppConfig placeholder = new AppConfig(missing);
+        placeholder.set("ai_api_url", "https://api.openai.com/v1/chat/completions");
+        placeholder.set("ai_api_key", "PASTE_YOUR_API_KEY_HERE");
+        placeholder.set("ai_model", "PASTE_MODEL_NAME_HERE");
+        AIHelper fromPlaceholder = AIHelper.fromConfig(placeholder, null);
+        check("the PASTE_ placeholder counts as no key", fromPlaceholder.isUsingTeamRelay()
+                && fromPlaceholder.modelFor(false).equals(SharedAi.MODEL));
+
+        AppConfig own = new AppConfig(missing);
+        own.set("ai_api_url", "https://api.ilmu.ai/v1/chat/completions");
+        own.set("ai_api_key", "my-own-key");
+        own.set("ai_model", "my-model");
+        AIHelper mine = AIHelper.fromConfig(own, null);
+        check("a real key in config.txt wins over the relay", !mine.isUsingTeamRelay()
+                && mine.modelFor(false).equals("my-model") && mine.modelFor(true).equals("my-model"));
+
+        check("relay settings are filled in", SharedAi.RELAY_URL.startsWith("https://")
+                && !AppConfig.isMissing(SharedAi.TEAM_PASS));
+        check("429 explains the daily limit and the way out", AIHelper.relayProblem(429, null).contains("today's limit")
+                && AIHelper.relayProblem(429, null).contains("ai_api_key"));
+        check("429 keeps the relay's own reason", AIHelper.relayProblem(429, "This network has used its share.")
+                .startsWith("This network"));
+        check("403 explains the relay has expired", AIHelper.relayProblem(403, null).contains("expired"));
+        check("413 asks for a smaller picture", AIHelper.relayProblem(413, null).contains("smaller"));
+        check("other statuses use the normal message", AIHelper.relayProblem(500, "x") == null);
     }
 
     private static void testInputValidation() throws Exception {

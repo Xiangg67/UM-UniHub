@@ -17,27 +17,42 @@ UM sends important information through too many channels — Spectrum, WhatsApp 
    **Or without an IDE:** double-click `run.bat` (Windows), or run `./run.sh` in Terminal (macOS).
 3. The browser opens at **http://localhost:8080** and the text menu appears in the Output window or console. Both work at the same time.
 4. Go to **Sources → Import demo notices** to load 10 sample notices from Spectrum, WhatsApp and Telegram.
-5. *(Optional)* Add an AI key (section 2) and restart. Without a key, every feature still works: UniHub shows a clear "AI unavailable" message and uses its own keyword rules.
+5. Paste a notice or a screenshot (**Paste a notice**). **The AI works straight away with no setup**: with no key in `config.txt`, UniHub uses the team AI relay (section 2), which allows limited daily use. If the relay is unavailable, every feature still works: UniHub shows a clear "AI unavailable" message and uses its own keyword rules.
 
 > If NetBeans shows "Resolve project problems" for `lib/sqlite-jdbc.jar`, you can ignore it. That jar is only needed to read live WhatsApp/Telegram notifications (section 4).
 
-## 2. AI set-up (config.txt)
+## 2. AI set-up
 
-On its first run, UniHub copies `config.example.txt` to `config.txt`. Open `config.txt` and fill in:
+### For the lecturer and anyone trying UniHub: nothing to do
+
+Download, run `run.bat` (or `./run.sh`), and the AI works through the **team AI relay** with limited daily use. The GUI's status page says "Using the team AI relay".
 
 ```
-ai_api_url=<your provider's chat completions URL>
+UniHub (any device) ──team pass──▶ team AI relay (Vercel, Singapore) ──team's key──▶ ILMU
+```
+
+- The relay ([unihub-ai-relay](https://github.com/Xiangg67/unihub-ai-relay)) keeps the team's ILMU key in its own server settings, so the key is **not** in this repo. UniHub only holds the relay address and a team pass, in `unihub.ai.SharedAi`.
+- The relay only allows UniHub's two models, limits reply length, allows about 300 requests a day for everyone and 60 per network, and stops working after the grading period.
+- When the daily limit is reached or the relay has expired, UniHub says so in plain words and sorts notices with keyword rules instead (screenshots then need the text typed or pasted).
+
+### Using your own key (optional)
+
+Put your own key in `config.txt` (UniHub creates it from `config.example.txt` on its first run) and restart. A real key always wins over the relay:
+
+```
+ai_api_url=https://api.ilmu.ai/v1/chat/completions
 ai_api_key=<your secret key>
-ai_model=<model name>
+ai_model=ilmu-mini-v3.3
+ai_vision_model=ilmu-vision-v1.3
 ```
 
-Any **OpenAI-compatible chat completions** endpoint works, for example ILMU (if your account provides an OpenAI-compatible URL), OpenAI, or another provider. Restart UniHub after editing.
+Any **OpenAI-compatible chat completions** endpoint works (ILMU, OpenAI or another provider). Leaving `ai_api_key` empty or as `PASTE_YOUR_API_KEY_HERE` means "use the team relay".
 
-- The real key lives only in `config.txt`, which is listed in `.gitignore`, so it never reaches GitHub or the source code.
+- Your own key lives only in `config.txt`, which is listed in `.gitignore`, so it never reaches GitHub or the source code.
 - Every AI request goes through `unihub.ai.AIHelper.ask(String prompt)`, using `java.net.HttpURLConnection`. JSON is built and read with String methods only (`JsonUtil`).
 - Every AI reply shown to the student is saved in `data/ai_log.txt`.
 - **Dates are checked by Java.** AI models often get weekdays and dates wrong, so every prompt includes a calendar and the rules "10/12 = 10 December", "give the start of a time range" and "never guess a time". Then `DateUtil.checkAiDate` compares the AI's date with the notice text and fixes a wrong weekday, a day/month mix-up, the end of a time range, or a time that is not written in the notice. Requests use temperature 0, so the same notice gets the same answer.
-- **No key or no internet?** `AIHelper` throws `AIServiceException`. UniHub catches it, shows "AI unavailable: …" and sorts notices with keyword rules instead, so the rest of the program keeps working.
+- **Relay limit reached, no internet, or a wrong key?** `AIHelper` throws `AIServiceException`. UniHub catches it, shows "AI unavailable: …" and sorts notices with keyword rules instead, so the rest of the program keeps working.
 
 ### Adding a notice from a screenshot
 
@@ -102,7 +117,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 
 **Look and fonts:** the GUI uses a dark "noir neo-brutalist" style (navy-black surfaces, one yellow accent, 2px black borders, hard shadows). Its three fonts (Cabinet Grotesk, Satoshi, Space Grotesk) are bundled in `web/fonts/`, so it looks the same without internet. Sources and licences are listed in [web/fonts/README.txt](web/fonts/README.txt).
 
-### Classes (35 Java classes in src, plus the SelfTest class)
+### Classes (36 Java classes in src, plus the SelfTest class)
 
 | Package | Classes |
 |---|---|
@@ -110,7 +125,7 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | `unihub.model` | `Notice` (abstract), `SpectrumNotice`, `ChatNotice`, `ManualNotice`, `Reminder`, `StudentProfile` |
 | `unihub.source` | `NoticeSource` (abstract), `SpectrumSource`, `WindowsNotificationSource`, `MacNotificationSource`, `DemoSource` |
 | `unihub.service` | `UniHubService`, `NoticeManager`, `ReminderManager`, `ReportGenerator`, `SyncWorker`, `ActionResult` |
-| `unihub.ai` | `AIHelper`, `NoticeAnalyzer`, `AnalysisResult`, `ExtractedNotice` |
+| `unihub.ai` | `AIHelper`, `NoticeAnalyzer`, `AnalysisResult`, `ExtractedNotice`, `SharedAi` |
 | `unihub.storage` | `FileManager`, `AppConfig` |
 | `unihub.web` | `ApiServer` |
 | `unihub.ui` | `ConsoleMenu` |
@@ -175,7 +190,9 @@ SyncWorker thread (every 10 s) ---------------------------+        |
 | Problem | Fix |
 |---|---|
 | "Could not start the GUI on port 8080" | Another program uses that port. Change `port=` in `config.txt`. |
-| AI shows "not set up" | Fill in `ai_api_url`, `ai_api_key` and `ai_model` in `config.txt`, then restart. |
+| AI shows "not set up" | You have your own `ai_api_key` but no `ai_api_url` or `ai_model`. Fill them in, or clear `ai_api_key` to use the team relay, then restart. |
+| "The team AI relay has reached today's limit" | Everyone's daily share is used up; it resets at midnight (Malaysia time). Keyword rules sort notices meanwhile, or put your own `ai_api_key` in `config.txt`. |
+| "The team AI relay has expired" | The relay was only for the grading period. Put your own `ai_api_key` in `config.txt`. |
 | AI shows "offline" | Check the internet connection and the key. Hover over the AI badge to see the exact error. |
 | WhatsApp/Telegram: "SQLite driver missing" | Put `sqlite-jdbc.jar` in `lib/` (section 4). |
 | WhatsApp/Telegram on a Mac: "Cannot open the macOS notification database" | Give Full Disk Access to Terminal or your IDE (section 4), then restart it. |

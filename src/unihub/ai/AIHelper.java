@@ -27,6 +27,9 @@ import unihub.util.TextUtil;
  * (ai_vision_model). Every request asks for temperature 0, so the same notice
  * gets the same answer each time.
  *
+ * When config.txt has no key of its own, fromConfig() points it at the team
+ * AI relay (SharedAi) instead, so the AI works with no setup.
+ *
  * When the key is missing or the internet is down it throws
  * AIServiceException, and the caller shows a fallback message instead.
  */
@@ -44,6 +47,8 @@ public class AIHelper {
     private final String model;
     private final String visionModel;
     private final FileManager files;
+    /** True when requests go through the team AI relay instead of the student's own key. */
+    private final boolean teamRelay;
 
     /** Last problem, or null when the last request worked. Read by the status screen. */
     private volatile String lastError = null;
@@ -63,11 +68,38 @@ public class AIHelper {
      *                    empty means use model for pictures too
      */
     public AIHelper(String apiUrl, String apiKey, String model, String visionModel, FileManager files) {
+        this(apiUrl, apiKey, model, visionModel, files, false);
+    }
+
+    /** @param teamRelay true when apiUrl is the team AI relay (changes the status and error messages) */
+    private AIHelper(String apiUrl, String apiKey, String model, String visionModel, FileManager files,
+                     boolean teamRelay) {
+        this.teamRelay = teamRelay;
         this.apiUrl = TextUtil.safe(apiUrl).trim();
         this.apiKey = TextUtil.safe(apiKey).trim();
         this.model = TextUtil.safe(model).trim();
         this.visionModel = TextUtil.safe(visionModel).trim();
         this.files = files;
+    }
+
+    /**
+     * Builds the helper from config.txt. With a real ai_api_key it uses the
+     * student's own URL, key and models. When the key is empty or still the
+     * PASTE_... placeholder, it uses all four SharedAi values instead, so the
+     * AI works through the team relay with no setup.
+     */
+    public static AIHelper fromConfig(AppConfig config, FileManager files) {
+        if (AppConfig.isMissing(config.get("ai_api_key"))) {
+            return new AIHelper(SharedAi.RELAY_URL, SharedAi.TEAM_PASS, SharedAi.MODEL, SharedAi.VISION_MODEL,
+                    files, true);
+        }
+        return new AIHelper(config.get("ai_api_url"), config.get("ai_api_key"), config.get("ai_model"),
+                config.get("ai_vision_model"), files, false);
+    }
+
+    /** True when requests go through the team AI relay, false when they use the key in config.txt. */
+    public boolean isUsingTeamRelay() {
+        return teamRelay;
     }
 
     /** The model a request uses: the vision model for a picture when one is set, otherwise the normal model. */
@@ -127,6 +159,9 @@ public class AIHelper {
             connection.setRequestProperty("Authorization", "Bearer " + apiKey);
 
             byte[] body = buildRequestJson(modelFor(imageDataUrl != null), prompt, imageDataUrl).getBytes(StandardCharsets.UTF_8);
+            if (teamRelay && body.length > SharedAi.MAX_REQUEST_BYTES) {
+                throw fail(relayProblem(413, null));
+            }
             try (OutputStream out = connection.getOutputStream()) {
                 out.write(body);
             }
@@ -136,6 +171,10 @@ public class AIHelper {
             String response = readAll(stream);
             if (status != 200) {
                 String detail = JsonUtil.getString(response, "message");
+                String relayMessage = teamRelay ? relayProblem(status, detail) : null;
+                if (relayMessage != null) {
+                    throw fail(relayMessage);
+                }
                 throw fail("The AI service answered with HTTP " + status
                         + (detail == null ? "." : ": " + TextUtil.shorten(detail, 160)));
             }
@@ -155,6 +194,31 @@ public class AIHelper {
             if (connection != null) {
                 connection.disconnect();
             }
+        }
+    }
+
+    /**
+     * Explains a refusal from the team AI relay in plain words, so a used-up
+     * daily limit does not look like a bug. Returns null for other statuses.
+     *
+     * @param status the HTTP status from the relay
+     * @param detail the relay's own message, or null
+     */
+    public static String relayProblem(int status, String detail) {
+        String ownKey = " To keep using AI now, put your own ai_api_key in config.txt (see README).";
+        switch (status) {
+            case 429:
+                return (TextUtil.isBlank(detail) ? "The team AI relay has reached today's limit." : detail.trim())
+                        + " It resets at midnight (Malaysia time)." + ownKey;
+            case 403:
+                return "The team AI relay has expired: it was only for the WIX1002 grading period." + ownKey;
+            case 401:
+                return "The team AI relay did not accept UniHub's team pass. Run git pull to get the latest UniHub."
+                        + ownKey;
+            case 413:
+                return "That picture is too large for the team AI relay. Crop it or use a smaller screenshot.";
+            default:
+                return null;
         }
     }
 

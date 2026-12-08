@@ -71,13 +71,13 @@ public class UniHubService {
         File example = new File(baseDir, "config.example.txt");
         if (!configFile.exists() && example.exists()) {
             Files.copy(example.toPath(), configFile.toPath());
-            startupNote = "Created config.txt from config.example.txt. Add your AI key there to switch on the AI features.";
+            startupNote = "Created config.txt from config.example.txt. The AI works through the team AI relay; "
+                    + "put your own ai_api_key there to use your own key instead.";
         }
         config = new AppConfig(configFile);
         config.load();
         files = new FileManager(baseDir);
-        ai = new AIHelper(config.get("ai_api_url"), config.get("ai_api_key"), config.get("ai_model"),
-                config.get("ai_vision_model"), files);
+        ai = AIHelper.fromConfig(config, files);   // no key of your own: the team AI relay (SharedAi)
         analyzer = new NoticeAnalyzer(ai);
         spectrum = new SpectrumSource(config);
         File tmpDir = new File(files.getDataDir(), "tmp");
@@ -704,7 +704,11 @@ public class UniHubService {
         if (state.equals(AIHelper.OFFLINE)) {
             return ai.getLastError();
         }
-        return "AI is ready.";
+        if (ai.isUsingTeamRelay()) {
+            return "Using the team AI relay (shared by everyone, with a daily limit). "
+                    + "Put your own ai_api_key in config.txt to use your own key.";
+        }
+        return "Using your own AI key from config.txt.";
     }
 
     /** A copy of the sources array for the Sources page. */
