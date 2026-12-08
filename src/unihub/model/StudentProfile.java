@@ -120,12 +120,27 @@ public class StudentProfile {
 
     /** Sets the matric number: letters and digits only, or empty. */
     public void setMatricNo(String matricNo) throws InvalidInputException {
+        this.matricNo = cleanMatric(matricNo);
+    }
+
+    /**
+     * Changes the name and matric number together. Both are checked first,
+     * so if either one is invalid nothing changes.
+     */
+    public void update(String name, String matricNo) throws InvalidInputException {
+        String clean = cleanMatric(matricNo);   // throws before anything is changed
+        setName(name);
+        this.matricNo = clean;
+    }
+
+    /** Checks a matric number and returns it trimmed and in capitals. */
+    private static String cleanMatric(String matricNo) throws InvalidInputException {
         String clean = TextUtil.safe(matricNo).trim().toUpperCase();
         for (int i = 0; i < clean.length(); i++) {
             if (!Character.isLetterOrDigit(clean.charAt(i))) {
                 throw new InvalidInputException("Matric number can only contain letters and digits.");
             }
         }
-        this.matricNo = clean;
+        return clean;
     }
 }

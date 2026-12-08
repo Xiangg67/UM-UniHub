@@ -705,6 +705,13 @@ public class SelfTest {
             check("duplicate watchlist entry rejected", true);
         }
         try {
+            profile.update("Changed Name", "U2-!");
+            check("bad matric number rejected", false);
+        } catch (InvalidInputException e) {
+            check("bad matric number rejected", true);
+        }
+        check("bad matric number leaves the name unchanged", profile.getName().equals(new StudentProfile().getName()));
+        try {
             profile.addWatch("SIGNAL", "Some group");
             check("unknown app rejected", false);
         } catch (InvalidInputException e) {

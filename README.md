@@ -78,7 +78,7 @@ The token is saved in `config.txt` only. UniHub then checks Spectrum every 15 mi
 
 Windows stores every pop-up notification in `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`. Every 30 seconds UniHub copies that file to `data/tmp/`, reads the WhatsApp and Telegram pop-ups from the copy, and then deletes the copy.
 
-1. Download `sqlite-jdbc-3.54.1.0.jar` from Maven Central, put it in `lib/` and rename it to `sqlite-jdbc.jar` (see `lib/README.txt`).
+1. The SQLite driver is already included as `lib/sqlite-jdbc.jar` (version 3.54.1.0). If it is missing, download it from Maven Central and put it there (see `lib/README.txt`).
 2. Install **WhatsApp Desktop** and **Telegram Desktop**, and turn on notifications with message previews.
    In Telegram: Settings → Notifications → use Windows (native) notifications.
 3. In UniHub, **Sources → WhatsApp & Telegram**, add your class groups to the watchlist (for example `FSKTM Y1 2026`).
@@ -99,7 +99,7 @@ Each notification's text is stored as a binary property list. UniHub runs macOS'
 
 ## 5. Running the self-tests
 
-`test.bat` (Windows) or `./test.sh` (macOS), or in NetBeans right-click `test/unihub/test/SelfTest.java` → Run File, runs 137 checks covering JSON, the file formats, the arrays, duplicate merging, polymorphism, date finding, reminders, reading notices from a screenshot, checking the AI's dates, editing notices, the AI fallback, invalid input and the notification readers.
+`test.bat` (Windows) or `./test.sh` (macOS), or in NetBeans right-click `test/unihub/test/SelfTest.java` → Run File, runs 150 checks covering JSON, the file formats, the arrays, duplicate merging, polymorphism, date finding, reminders, reading notices from a screenshot, checking the AI's dates, editing notices, the AI fallback, invalid input and the notification readers.
 
 ## 6. How the program is built
 
