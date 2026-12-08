@@ -616,10 +616,9 @@ public class UniHubService {
 
     // ===================== profile, watchlist and Spectrum =====================
 
-    /** Changes the student's name and matric number. */
+    /** Changes the student's name and matric number; if either is invalid, neither changes. */
     public synchronized void updateProfile(String name, String matricNo) throws InvalidInputException {
-        profile.setName(name);
-        profile.setMatricNo(matricNo);
+        profile.update(name, matricNo);
         saveProfile();
     }
 
