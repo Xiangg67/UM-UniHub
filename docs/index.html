@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniHub: one inbox for every UM notice</title>
+<meta name="description" content="UniHub collects UM notices from Spectrum, WhatsApp and Telegram, sorts them with AI and turns dates into reminders. Download it and run it on Windows or macOS.">
+<meta property="og:title" content="UniHub: one inbox for every UM notice">
+<meta property="og:description" content="Spectrum, WhatsApp and Telegram notices in one place, sorted by AI, with reminders. A WIX1002 project.">
+<meta property="og:image" content="https://xiangg67.github.io/UM-UniHub/assets/home.jpeg">
+<style>
+@font-face { font-family: 'Cabinet Grotesk'; src: url('assets/fonts/cabinet-grotesk-800.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+@font-face { font-family: 'Satoshi'; src: url('assets/fonts/satoshi-variable.woff2') format('woff2'); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: 'Space Grotesk'; src: url('assets/fonts/space-grotesk-variable-latin.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+
+:root {
+  --noir: #0a0e27; --charcoal: #1a1f3a; --gunmetal: #2d2e44; --beacon: #ffe17c;
+  --text: #fff; --text-2: #9aa0b8; --text-soft: #d6d9e6; --slate: #404554;
+  --whatsapp: #4ade80; --telegram: #7cc8ff; --spectrum: #b9a6ff; --high: #ff6b6b;
+  --sh-s: 4px 4px 0 0 #000; --sh-m: 8px 8px 0 0 #000;
+  --rain: repeating-linear-gradient(45deg, transparent, transparent 1px, rgba(255,255,255,.04) 1px, rgba(255,255,255,.04) 2px);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--noir) var(--rain); color: var(--text); font: 400 17px/1.6 'Satoshi', system-ui, sans-serif; }
+a { color: var(--beacon); }
+a:focus-visible, .btn:focus-visible { outline: 3px solid var(--beacon); outline-offset: 3px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+.mono { font-family: 'Space Grotesk', monospace; letter-spacing: .2em; text-transform: uppercase; font-weight: 700; font-size: 13px; color: var(--beacon); }
+
+header.top { border-bottom: 2px solid #000; background: var(--charcoal); }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 68px; }
+.logo { display: flex; align-items: center; gap: 10px; font: 800 24px 'Cabinet Grotesk', sans-serif; color: var(--text); text-decoration: none; }
+.logo span { display: grid; place-items: center; width: 36px; height: 36px; background: #000; color: var(--beacon); box-shadow: 3px 3px 0 0 var(--beacon); }
+nav a { color: var(--text-soft); text-decoration: none; font-weight: 600; margin-left: 24px; }
+nav a:hover { color: var(--beacon); }
+
+.hero { text-align: center; padding-top: 88px; padding-bottom: 56px; }
+.hero h1 { font: 800 clamp(48px, 9vw, 112px)/.92 'Cabinet Grotesk', sans-serif; margin: 18px 0 24px; letter-spacing: -.02em; text-transform: uppercase; }
+.hero h1 .outline { color: transparent; -webkit-text-stroke: 2px var(--beacon); display: block; }
+.hero p.lead { max-width: 640px; margin: 0 auto 36px; color: var(--text-2); font-size: 20px; }
+.hero p.lead b { color: var(--text); }
+.cta { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 16px 28px; font: 700 18px 'Satoshi', sans-serif; text-decoration: none; border: 2px solid #000; box-shadow: var(--sh-s); transition: transform .1s, box-shadow .1s; }
+.btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 0 #000; }
+.btn.primary { background: var(--beacon); color: #000; }
+.btn.ghost { background: var(--gunmetal); color: var(--text); }
+.note { margin-top: 16px; color: var(--text-2); font-size: 14px; }
+
+.shot { margin: 56px auto 0; border: 2px solid #000; box-shadow: var(--sh-m); display: block; width: 100%; height: auto; }
+
+section { padding: 72px 0; }
+section h2 { font: 800 clamp(36px, 5vw, 56px)/1 'Cabinet Grotesk', sans-serif; text-transform: uppercase; margin: 10px 0 32px; }
+
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+.card { background: var(--charcoal); border: 2px solid #000; box-shadow: var(--sh-s); padding: 24px; }
+.card h3 { font: 700 20px 'Satoshi', sans-serif; margin: 10px 0 8px; }
+.card p { margin: 0; color: var(--text-2); font-size: 16px; }
+.num { font: 800 34px 'Cabinet Grotesk', sans-serif; color: var(--beacon); }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.chip { font: 700 12px 'Space Grotesk', monospace; letter-spacing: .1em; text-transform: uppercase; padding: 3px 8px; border: 1px solid var(--slate); color: var(--text-soft); }
+.chip::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: currentColor; }
+.chip.s { color: var(--spectrum); } .chip.w { color: var(--whatsapp); } .chip.t { color: var(--telegram); } .chip.h { color: var(--high); }
+
+.gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.gallery figure { margin: 0; }
+.gallery img { width: 100%; height: auto; border: 2px solid #000; box-shadow: var(--sh-m); display: block; }
+.gallery figcaption { margin-top: 14px; color: var(--text-2); font-size: 15px; }
+.gallery figcaption b { color: var(--text); }
+
+.steps { counter-reset: step; list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 56px 1fr; gap: 16px; align-items: start; background: var(--charcoal); border: 2px solid #000; box-shadow: var(--sh-s); padding: 20px; }
+.steps li::before { content: counter(step); display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--beacon); color: #000; font: 800 22px 'Cabinet Grotesk', sans-serif; }
+.steps h3 { margin: 6px 0 4px; font-size: 19px; }
+.steps p { margin: 0; color: var(--text-2); }
+code { font-family: 'Space Grotesk', monospace; background: #000; color: var(--text-soft); padding: 2px 6px; font-size: .92em; }
+.callout { margin-top: 28px; border: 2px dashed var(--slate); padding: 20px 24px; color: var(--text-soft); }
+.callout b { color: var(--text); }
+
+footer { border-top: 2px solid #000; background: var(--charcoal); padding: 32px 0; color: var(--text-2); font-size: 15px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  .flow { grid-template-columns: 1fr 1fr; }
+  .gallery { grid-template-columns: 1fr; }
+  nav a:not(.dl) { display: none; }
+}
+@media (max-width: 520px) {
+  .flow { grid-template-columns: 1fr; }
+  .hero { padding-top: 56px; }
+  .btn { width: 100%; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="#"><span aria-hidden="true"><svg width="18" height="22" viewBox="0 0 18 22"><path d="M11 0 0 13h7l-2 9L18 8h-7l2-8z" fill="currentColor"/></svg></span>UNIHUB</a>
+    <nav aria-label="Page sections">
+      <a href="#what">What it does</a>
+      <a href="#screens">Screenshots</a>
+      <a href="#run">Run it</a>
+      <a class="dl" href="https://github.com/Xiangg67/UM-UniHub">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <div class="mono">// WIX1002 · Campus Life &amp; Student Services</div>
+    <h1>Every notice.<span class="outline">One inbox.</span></h1>
+    <p class="lead">UM notices arrive through Spectrum, WhatsApp groups and Telegram channels. <b>UniHub</b> puts them in one place, <b>sorts them with AI</b>, merges copies of the same notice and turns every date into a <b>reminder</b>.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/Xiangg67/UM-UniHub/archive/refs/heads/main.zip">Download UniHub (ZIP)</a>
+      <a class="btn ghost" href="#run">How to run it</a>
+    </div>
+    <p class="note">Free · Windows and macOS · needs Java 17 or newer</p>
+    <img class="shot" src="assets/home.jpeg" width="1802" height="915" alt="UniHub home screen with the headline Every notice. One inbox., and buttons to open the inbox or paste a notice">
+  </div>
+
+  <section id="what">
+    <div class="wrap">
+      <div class="mono">// 01 What it does</div>
+      <h2>From scattered to sorted</h2>
+      <div class="flow">
+        <div class="card">
+          <div class="num">01</div>
+          <h3>Collect</h3>
+          <p>Reads your Spectrum courses, and WhatsApp and Telegram messages from your computer's notifications. You can also paste a notice or drop in a screenshot.</p>
+          <div class="chips"><span class="chip s">Spectrum</span><span class="chip w">WhatsApp</span><span class="chip t">Telegram</span></div>
+        </div>
+        <div class="card">
+          <div class="num">02</div>
+          <h3>Understand</h3>
+          <p>AI works out what each notice is, how urgent it is, and which date and place matter. Java then double-checks the dates.</p>
+          <div class="chips"><span class="chip h">High</span><span class="chip">Event</span></div>
+        </div>
+        <div class="card">
+          <div class="num">03</div>
+          <h3>Merge</h3>
+          <p>The same notice from three groups shows up once. Anything seen only in a chat is marked unverified until Spectrum confirms it.</p>
+        </div>
+        <div class="card">
+          <div class="num">04</div>
+          <h3>Remind</h3>
+          <p>Dates become reminders on the Upcoming list, so deadlines, tests and events are in one timeline. Overdue ones are flagged.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="wrap">
+      <div class="mono">// 02 Screenshots</div>
+      <h2>Inside UniHub</h2>
+      <div class="gallery">
+        <figure>
+          <img src="assets/inbox.jpeg" width="1802" height="915" loading="lazy" alt="Inbox with notices from WhatsApp, Telegram and Spectrum. The open notice shows an AI summary of a Faculty Day briefing with its date and venue">
+          <figcaption><b>Inbox.</b> Every notice, most important first, with an AI summary and a trust label.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/upcoming.jpeg" width="1802" height="915" loading="lazy" alt="Upcoming view listing six reminders in the next seven days, such as a lab submission and a test">
+          <figcaption><b>Upcoming.</b> Reminders made from the dates in your notices.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/paste.jpeg" width="1802" height="915" loading="lazy" alt="Paste a notice dialog with a drop zone for screenshots and a box to paste a message">
+          <figcaption><b>Paste a notice.</b> Paste text or drop in a chat screenshot, and the AI reads it.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/home.jpeg" width="1802" height="915" loading="lazy" alt="UniHub home screen">
+          <figcaption><b>Home.</b> A web interface on your own computer, plus a text menu in the console.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="run">
+    <div class="wrap">
+      <div class="mono">// 03 Run it</div>
+      <h2>Up and running in 2 minutes</h2>
+      <ol class="steps">
+        <li><div><h3>Install Java 17 or newer</h3><p>If you don't have it yet, get the free <a href="https://adoptium.net/temurin/releases/?version=21">Temurin JDK from Adoptium</a> and install it with the default options.</p></div></li>
+        <li><div><h3>Download and unzip</h3><p><a href="https://github.com/Xiangg67/UM-UniHub/archive/refs/heads/main.zip">Download the ZIP</a> and extract it anywhere, for example to your Desktop.</p></div></li>
+        <li><div><h3>Start UniHub</h3><p>On Windows, double-click <code>run.bat</code> in the <code>UM-UniHub-main</code> folder. If Windows SmartScreen warns you, click <b>More info → Run anyway</b>. On macOS, open Terminal in that folder and run <code>./run.sh</code>.</p></div></li>
+        <li><div><h3>Try it with demo notices</h3><p>Your browser opens at <code>http://localhost:8080</code>. Go to <b>Sources → Import demo notices</b> to load sample notices from Spectrum, WhatsApp and Telegram, or paste one of your own.</p></div></li>
+      </ol>
+      <div class="callout">
+        <b>No AI key needed.</b> UniHub uses the team's AI relay, which allows a limited number of requests a day. If the daily limit is reached or the relay is offline, UniHub says so and sorts notices with its own keyword rules instead, so everything else keeps working. You can also put your own key in <code>config.txt</code>. The <a href="https://github.com/Xiangg67/UM-UniHub#readme">README</a> explains how.
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>UniHub · WIX1002 Fundamentals of Programming · Universiti Malaya</span>
+    <span><a href="https://github.com/Xiangg67/UM-UniHub">Source on GitHub</a> · <a href="https://github.com/Xiangg67/UM-UniHub#readme">README</a></span>
+  </div>
+</footer>
+
+</body>
+</html>
