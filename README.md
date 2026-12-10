@@ -2,6 +2,8 @@
 
 WIX1002 Fundamentals of Programming · Track 2: Campus Life & Student Services
 
+**Project page:** [xiangg67.github.io/UM-UniHub](https://xiangg67.github.io/UM-UniHub/) — screenshots, a download link and how to run it.
+
 UM sends important information through too many channels — Spectrum, WhatsApp groups and Telegram channels — and no single one is the official place to look. **UniHub** collects notices from all three, uses AI to understand each one (what it is, how urgent it is, which date and place matter), merges copies of the same notice that arrive on different channels, and turns dates into reminders. The student sees **one organised inbox** and **a list of upcoming events**.
 
 - **Backend:** Java only (JDK 17 or newer). No external libraries, except the optional SQLite JDBC driver used to read Windows and macOS notifications.
